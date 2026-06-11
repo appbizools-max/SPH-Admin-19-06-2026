@@ -11,8 +11,8 @@ const PackageMembers = () => {
     if (!branch) return '';
     const str = branch.toLowerCase().trim();
     if (str.includes('kphb')) return 'kphb';
-    if (str.includes('chnr') || str.includes('chandanagar') || str.includes('chandnagar')) return 'chnr';
-    if (str.includes('dsnr') || str.includes('dilsukhnagar') || str.includes('dilshuknagar')) return 'dsnr';
+    if (str.includes('chnr') || str.includes('chandanagar') || str.includes('chandnagar')) return 'chandnagar';
+    if (str.includes('dsnr') || str.includes('dilsukhnagar') || str.includes('dilshuknagar')) return 'dilshuknagar';
     if (str.includes('nallagandla')) return 'nallagandla';
     return str.replace(/\s*branch\s*/i, '').trim();
   };

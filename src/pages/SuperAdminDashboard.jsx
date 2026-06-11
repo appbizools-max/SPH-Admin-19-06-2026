@@ -9,6 +9,7 @@ import { LogOut, Users, Building2, Plus, LayoutDashboard, Eye, EyeOff, X, Extern
 import { initializeApp } from 'firebase/app';
 import { getAuth as getSecondaryAuth, createUserWithEmailAndPassword } from 'firebase/auth';
 import logo from '../assets/SPH ADMIN.png';
+import DoctorTimingsManager from './hr/DoctorTimingsManager';
 // Date helpers for robust matching
 const parseHTMLDateToGBStr = (dateStr) => {
   if (!dateStr) return '';
@@ -107,7 +108,18 @@ const SuperAdminDashboard = () => {
 
   // Staff State
   const [showAddStaff, setShowAddStaff] = useState(false);
-  const [newStaff, setNewStaff] = useState({ name: '', phone: '', email: '', password: '', role: 'doctor', branchId: '', restricted: 'off', salary: '', loginTime: '09:00', logoutTime: '18:00' });
+  const [newStaff, setNewStaff] = useState({
+    name: '',
+    phone: '',
+    email: '',
+    password: '',
+    role: 'staff',
+    doctorType: 'employee',
+    branchId: '',
+    salary: '',
+    loginTime: '09:00 AM',
+    logoutTime: '06:00 PM'
+  });
   const [isCreatingStaff, setIsCreatingStaff] = useState(false);
 
 
@@ -548,75 +560,120 @@ const SuperAdminDashboard = () => {
 
   const handleCreateStaff = async (e) => {
     e.preventDefault();
-    const isDoctorOrHR = ['doctor', 'hr'].includes(newStaff.role);
-    const isRestrictedOff = newStaff.restricted === 'off';
 
-    if (!isDoctorOrHR || !isRestrictedOff) {
-      if (!newStaff.branchId) {
-        alert('Please select a branch');
+    if (!newStaff.name.trim()) {
+      alert('Please enter staff name');
+      return;
+    }
+    if (!newStaff.phone || newStaff.phone.replace(/\D/g, '').length < 10) {
+      alert('Please enter a valid 10-digit mobile number');
+      return;
+    }
+
+    const isEmailRole = ['staff', 'hr'].includes(newStaff.role);
+    const cleanPhone = newStaff.phone.replace(/\D/g, '').slice(-10);
+
+    // Email is required for Staff and HR in Web Admin
+    const needsEmail = ['staff', 'hr'].includes(newStaff.role);
+    if (needsEmail) {
+      if (!newStaff.email || !newStaff.email.includes('@')) {
+        alert('Please enter a valid Email ID');
         return;
       }
     }
+
+    if (isEmailRole) {
+      if (!newStaff.password) {
+        alert('Please enter a Password');
+        return;
+      }
+    }
+
+    const needsBranch = ['staff', 'receptionist'].includes(newStaff.role);
+    if (needsBranch && !newStaff.branchId) {
+      alert('Please select a branch');
+      return;
+    }
+
+    const needsSalarySchedule = newStaff.role === 'staff' || (newStaff.role === 'doctor' && newStaff.doctorType === 'employee');
+    if (needsSalarySchedule) {
+      if (!newStaff.salary || isNaN(parseFloat(newStaff.salary))) {
+        alert('Please enter a valid monthly salary amount');
+        return;
+      }
+    }
+
     setIsCreatingStaff(true);
     try {
       const branch = newStaff.branchId ? branches.find(b => b.id === newStaff.branchId) : null;
-      const isEmailRole = ['staff', 'hr'].includes(newStaff.role);
+      const emailToUse = newStaff.email ? newStaff.email.toLowerCase().trim() : '';
 
       if (isEmailRole) {
-        if (!newStaff.email || !newStaff.password) {
-          alert('Please enter both Email ID and Password');
-          setIsCreatingStaff(false);
-          return;
-        }
-
-        // Use secondary app to prevent admin logout
-        const secondaryApp = initializeApp(auth.app.options, 'SecondaryApp_Staff');
+        // Use a unique name for the secondary app to prevent admin logout and app conflicts
+        const secondaryApp = initializeApp(auth.app.options, 'SecondaryApp_SuperAdmin_Staff_' + Date.now());
         const secondaryAuth = getSecondaryAuth(secondaryApp);
 
-        const emailToUse = newStaff.email.toLowerCase().trim();
         const userCredential = await createUserWithEmailAndPassword(secondaryAuth, emailToUse, newStaff.password);
         const newUserId = userCredential.user.uid;
 
-        const displayName = newStaff.role === 'receptionist'
-          ? `Receptionist - ${branch?.name || 'Unknown'}`
-          : newStaff.name;
-
-        await setDoc(doc(db, 'users', newUserId), {
-          name: displayName,
-          phone: newStaff.phone ? newStaff.phone.trim() : '',
+        const docData = {
+          uid: newUserId,
+          name: newStaff.name.trim(),
+          phone: cleanPhone,
           email: emailToUse,
           role: newStaff.role,
-          branchId: newStaff.branchId || '',
-          branchName: branch?.name || (isRestrictedOff ? 'All Branches' : 'Unknown'),
-          restricted: !isRestrictedOff,
           status: 'active',
-          salary: (newStaff.role === 'hr' && isRestrictedOff) ? 0 : (newStaff.salary ? parseFloat(newStaff.salary) : 0),
-          loginTime: isRestrictedOff ? '09:00' : (newStaff.loginTime || '09:00'),
-          logoutTime: isRestrictedOff ? '18:00' : (newStaff.logoutTime || '18:00'),
           createdAt: new Date().toISOString()
-        });
+        };
 
+        if (newStaff.role === 'staff') {
+          docData.branchId = newStaff.branchId;
+          docData.branchName = branch?.name || 'Unknown';
+          docData.salary = parseFloat(newStaff.salary);
+          docData.loginTime = newStaff.loginTime;
+          docData.logoutTime = newStaff.logoutTime;
+        }
+
+        await setDoc(doc(db, 'users', newUserId), docData);
         await secondaryAuth.signOut();
       } else {
-        // Doctor: phone based
-        const cleanPhone = newStaff.phone.replace(/\D/g, '').slice(-10);
-        await addDoc(collection(db, 'users'), {
-          name: newStaff.name,
+        // Doctor or Receptionist: Phone-based (no password)
+        const docData = {
+          name: newStaff.name.trim(),
           phone: cleanPhone,
           role: newStaff.role,
-          branchId: newStaff.branchId || '',
-          branchName: branch?.name || (isRestrictedOff ? 'All Branches' : 'Unknown'),
-          restricted: !isRestrictedOff,
           status: 'active',
-          salary: 0,
-          loginTime: isRestrictedOff ? '09:00' : (newStaff.loginTime || '09:00'),
-          logoutTime: isRestrictedOff ? '18:00' : (newStaff.logoutTime || '18:00'),
           createdAt: new Date().toISOString()
-        });
+        };
+
+        if (newStaff.role === 'receptionist') {
+          docData.branchId = newStaff.branchId;
+          docData.branchName = branch?.name || 'Unknown';
+        } else if (newStaff.role === 'doctor') {
+          docData.doctorType = newStaff.doctorType;
+          if (newStaff.doctorType === 'employee') {
+            docData.salary = parseFloat(newStaff.salary);
+            docData.loginTime = newStaff.loginTime;
+            docData.logoutTime = newStaff.logoutTime;
+          }
+        }
+
+        await addDoc(collection(db, 'users'), docData);
       }
 
       setShowAddStaff(false);
-      setNewStaff({ name: '', phone: '', email: '', password: '', role: 'doctor', branchId: '', restricted: 'off', salary: '', loginTime: '09:00', logoutTime: '18:00' });
+      setNewStaff({
+        name: '',
+        phone: '',
+        email: '',
+        password: '',
+        role: 'staff',
+        doctorType: 'employee',
+        branchId: '',
+        salary: '',
+        loginTime: '09:00 AM',
+        logoutTime: '06:00 PM'
+      });
       fetchStaff();
       alert('Staff member authorized successfully!');
     } catch (error) {
@@ -636,6 +693,20 @@ const SuperAdminDashboard = () => {
       } catch (error) {
         console.error('Error removing staff:', error);
         alert('Failed to remove staff.');
+      }
+    }
+  };
+
+  const handleEditStaffPhone = async (staffId, currentPhone) => {
+    const newPhone = window.prompt("Enter new phone number (+91):", currentPhone);
+    if (newPhone !== null && newPhone !== currentPhone) {
+      try {
+        await updateDoc(doc(db, 'users', staffId), { phone: newPhone });
+        fetchStaff();
+        alert('Staff phone number updated successfully.');
+      } catch (error) {
+        console.error('Error updating phone:', error);
+        alert('Failed to update phone.');
       }
     }
   };
@@ -1144,6 +1215,13 @@ const SuperAdminDashboard = () => {
           >
             <UserCheck size={18} />
             <span className="sidebar-text">Staff Management</span>
+          </button>
+          <button
+            style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'doctor-timings' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'doctor-timings' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+            onClick={() => setActiveTab('doctor-timings')}
+          >
+            <Clock size={18} />
+            <span className="sidebar-text">Doctor Timings</span>
           </button>
           <button
             style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'rewards' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'rewards' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
@@ -2534,13 +2612,24 @@ const SuperAdminDashboard = () => {
                         <td data-label="Phone">{member.phone}</td>
                         <td data-label="Branch">{member.branchName}</td>
                         <td data-label="Actions">
-                          <button
-                            className="btn-secondary"
-                            style={{ color: 'var(--danger)', padding: '6px' }}
-                            onClick={() => handleDeleteStaff(member.id)}
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              className="btn-secondary"
+                              style={{ padding: '6px' }}
+                              onClick={() => handleEditStaffPhone(member.id, member.phone)}
+                              title="Edit Phone"
+                            >
+                              <span style={{ fontSize: '12px', fontWeight: 'bold' }}>Edit</span>
+                            </button>
+                            <button
+                              className="btn-secondary"
+                              style={{ color: 'var(--danger)', padding: '6px' }}
+                              onClick={() => handleDeleteStaff(member.id)}
+                              title="Remove Staff"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -2549,6 +2638,10 @@ const SuperAdminDashboard = () => {
               </table>
             </div>
           </div>
+        )}
+
+        {activeTab === 'doctor-timings' && (
+          <DoctorTimingsManager />
         )}
 
         {activeTab === 'rewards' && (
@@ -3184,6 +3277,48 @@ const SuperAdminDashboard = () => {
           <div className="glass-panel modal-content" style={{ maxWidth: '500px' }}>
             <h3 style={{ marginBottom: '24px' }}>Authorize Staff Member</h3>
             <form onSubmit={handleCreateStaff}>
+              {/* 1. Role Selection */}
+              <div className="form-group">
+                <label className="form-label">Assign Staff Role</label>
+                <select
+                  className="glass-input"
+                  value={newStaff.role}
+                  onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value })}
+                  style={{ background: 'var(--bg-dark)' }}
+                >
+                  <option value="staff">Regular Staff</option>
+                  <option value="receptionist">Receptionist</option>
+                  <option value="doctor">Doctor</option>
+                  <option value="hr">HR Manager</option>
+                </select>
+              </div>
+
+              {/* 2. Doctor Category (only if role is Doctor) */}
+              {newStaff.role === 'doctor' && (
+                <div className="form-group" style={{ marginBottom: '16px' }}>
+                  <label className="form-label" style={{ display: 'block', marginBottom: '8px' }}>Doctor Category</label>
+                  <div style={{ display: 'flex', gap: '12px' }}>
+                    <button
+                      type="button"
+                      className={newStaff.doctorType === 'head' ? 'btn-primary' : 'btn-secondary'}
+                      style={{ flex: 1 }}
+                      onClick={() => setNewStaff({ ...newStaff, doctorType: 'head' })}
+                    >
+                      Head Doctor
+                    </button>
+                    <button
+                      type="button"
+                      className={newStaff.doctorType === 'employee' ? 'btn-primary' : 'btn-secondary'}
+                      style={{ flex: 1 }}
+                      onClick={() => setNewStaff({ ...newStaff, doctorType: 'employee' })}
+                    >
+                      Employee Doctor
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 3. Personal Details */}
               <div className="form-group">
                 <label className="form-label">Full Name</label>
                 <input
@@ -3195,6 +3330,7 @@ const SuperAdminDashboard = () => {
                   placeholder={newStaff.role === 'doctor' ? 'e.g. Dr. John Doe' : 'e.g. John Doe'}
                 />
               </div>
+
               <div className="form-group">
                 <label className="form-label">Mobile Number (without +91)</label>
                 <input
@@ -3202,40 +3338,13 @@ const SuperAdminDashboard = () => {
                   className="glass-input"
                   value={newStaff.phone}
                   onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })}
-                  required={['doctor', 'receptionist'].includes(newStaff.role)}
+                  required
                   placeholder="e.g. 9876543210"
                   pattern="[0-9]{10}"
                   title="Please enter a 10-digit mobile number"
                 />
               </div>
-              <div className="form-group">
-                <label className="form-label">Role</label>
-                <select
-                  className="glass-input"
-                  value={newStaff.role}
-                  onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value, restricted: ['doctor', 'hr'].includes(e.target.value) ? 'off' : 'on' })}
-                  style={{ background: 'var(--bg-dark)' }}
-                >
-                  <option value="doctor">Doctor</option>
-                  <option value="receptionist">Receptionist</option>
-                  <option value="hr">HR</option>
-                  <option value="staff">Other Staff</option>
-                </select>
-              </div>
-              {['doctor', 'hr'].includes(newStaff.role) && (
-                <div className="form-group">
-                  <label className="form-label">Branch Restriction Mode</label>
-                  <select
-                    className="glass-input"
-                    value={newStaff.restricted}
-                    onChange={(e) => setNewStaff({ ...newStaff, restricted: e.target.value, branchId: e.target.value === 'off' ? '' : newStaff.branchId })}
-                    style={{ background: 'var(--bg-dark)' }}
-                  >
-                    <option value="off">Off (Admin - Access All Branches)</option>
-                    <option value="on">On (Restrict to Assigned Branch)</option>
-                  </select>
-                </div>
-              )}
+
               {['staff', 'hr'].includes(newStaff.role) && (
                 <>
                   <div className="form-group">
@@ -3263,7 +3372,9 @@ const SuperAdminDashboard = () => {
                   </div>
                 </>
               )}
-              {newStaff.restricted !== 'off' && (
+
+              {/* 4. Branch Assignment (Only for Regular Staff or Receptionist) */}
+              {['staff', 'receptionist'].includes(newStaff.role) && (
                 <div className="form-group">
                   <label className="form-label">Assign to Branch</label>
                   <select
@@ -3280,8 +3391,9 @@ const SuperAdminDashboard = () => {
                   </select>
                 </div>
               )}
-              {/* ─── Salary & Work Schedule ─── */}
-              {newStaff.restricted !== 'off' && (
+
+              {/* 5. Salary & Work Schedule (Only for Regular Staff or Employee Doctor) */}
+              {(newStaff.role === 'staff' || (newStaff.role === 'doctor' && newStaff.doctorType === 'employee')) && (
                 <div style={{ marginTop: '8px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
                   <p style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--primary-color)', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Salary &amp; Work Schedule</p>
                   <div className="form-group">
@@ -3291,6 +3403,7 @@ const SuperAdminDashboard = () => {
                       className="glass-input"
                       value={newStaff.salary}
                       onChange={(e) => setNewStaff({ ...newStaff, salary: e.target.value })}
+                      required
                       placeholder="e.g. 25000"
                       min="0"
                     />
@@ -3299,8 +3412,9 @@ const SuperAdminDashboard = () => {
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">Login Time (Shift Start)</label>
                       <input
-                        type="time"
+                        type="text"
                         className="glass-input"
+                        placeholder="09:00 AM"
                         value={newStaff.loginTime}
                         onChange={(e) => setNewStaff({ ...newStaff, loginTime: e.target.value })}
                       />
@@ -3308,8 +3422,9 @@ const SuperAdminDashboard = () => {
                     <div className="form-group" style={{ marginBottom: 0 }}>
                       <label className="form-label">Logout Time (Shift End)</label>
                       <input
-                        type="time"
+                        type="text"
                         className="glass-input"
+                        placeholder="06:00 PM"
                         value={newStaff.logoutTime}
                         onChange={(e) => setNewStaff({ ...newStaff, logoutTime: e.target.value })}
                       />

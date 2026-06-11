@@ -189,16 +189,20 @@ const Login = () => {
         }
       }
 
-      // Log login activity
-      await addDoc(collection(db, 'activity_logs'), {
-        userId: userCredential.user.uid,
-        userName: foundStaff?.name || 'Staff Member',
-        userRole: foundStaff?.role || 'staff',
-        branchId: foundStaff?.branchId || '',
-        action: 'login',
-        timestamp: serverTimestamp(),
-        device: 'Web Browser'
-      });
+      try {
+        // Log login activity
+        await addDoc(collection(db, 'activity_logs'), {
+          userId: userCredential.user.uid,
+          userName: foundStaff?.name || 'Staff Member',
+          userRole: foundStaff?.role || 'staff',
+          branchId: foundStaff?.branchId || '',
+          action: 'login',
+          timestamp: serverTimestamp(),
+          device: 'Web Browser'
+        });
+      } catch (logErr) {
+        console.warn('Non-critical: Failed to write activity log', logErr);
+      }
     } catch (err) {
       console.error('Login error:', err);
       if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {

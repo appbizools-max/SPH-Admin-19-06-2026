@@ -13,8 +13,7 @@ const LeaveApprovals = () => {
     setLoading(true);
     try {
       const q = query(
-        collection(db, 'leave_requests'),
-        where('branchId', '==', userData.branchId || 'KPHB')
+        collection(db, 'leave_requests')
       );
       const querySnapshot = await getDocs(q);
       const data = [];
