@@ -332,8 +332,16 @@ const PackageMembers = () => {
                         style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #4a5568' }}
                         onClick={() => handleSelectPatient(p)}
                       >
-                        <div style={{ fontWeight: 600, fontSize: '13px' }}>{p.fullName}</div>
-                        <div style={{ fontSize: '11px', color: '#a0aec0' }}>{p.phone}</div>
+                        <div style={{ fontWeight: 600, fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', color: '#ffffff' }}>
+                          <span>{p.fullName}</span>
+                          {(p.source === 'appointments' || p._type === 'online' || p.source === 'UserApp') && (
+                            <span style={{ fontSize: '8px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 4px', borderRadius: '4px', fontWeight: '800' }}>APP</span>
+                          )}
+                          {p.packageId && (
+                            <span style={{ fontSize: '8px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 4px', borderRadius: '4px', fontWeight: '800' }}>PKG</span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '11px', color: '#a0aec0', marginTop: '2px' }}>{p.phone}</div>
                       </div>
                     ))}
                   </div>

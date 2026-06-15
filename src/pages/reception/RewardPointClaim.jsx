@@ -3,6 +3,8 @@ import { db } from '../../firebase';
 import { collection, query, where, getDocs, doc, updateDoc, increment, addDoc, serverTimestamp, onSnapshot } from 'firebase/firestore';
 import { Search, Coins, CreditCard, User, Phone, Plus, Trash2, Tag, Send, X, Share2, Printer, Mail, MapPin, Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import logo from '../../assets/SPH ADMIN.png';
+
 
 const RewardPointClaim = () => {
   const { userData } = useAuth();
@@ -330,11 +332,15 @@ Thank you for visiting Spiritual Homeopathy.
     const itemRows = products
       .map((p, idx) => `
         <tr>
-          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: center;">${idx + 1}</td>
-          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0;">${p.name}</td>
-          <td style="padding: 8px; border-bottom: 1px solid #e2e8f0; text-align: right; font-weight: bold;">₹${p.price.toFixed(2)}</td>
+          <td style="padding: 12px 14px; border-bottom: 1px solid #f1f5f9; text-align: center; color: #64748b;">${idx + 1}</td>
+          <td style="padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-weight: 500;">${p.name}</td>
+          <td style="padding: 12px 14px; border-bottom: 1px solid #f1f5f9; text-align: right; font-weight: 700; color: #0f172a;">₹${p.price.toFixed(2)}</td>
         </tr>`)
       .join('');
+
+    const logoUrl = logo.startsWith('data:') ? logo : (window.location.origin + logo);
+    const branchNameRaw = (userData?.branchName || 'Chandnagar').toUpperCase();
+    const displayBranch = branchNameRaw.includes('HYD') ? branchNameRaw : `${branchNameRaw}, HYD, TS`;
 
     const htmlContent = `
 <!DOCTYPE html>
@@ -342,200 +348,223 @@ Thank you for visiting Spiritual Homeopathy.
 <head>
   <title>Invoice - ${invoiceNumber}</title>
   <style>
-    body { font-family: Arial, sans-serif; margin: 0; padding: 0; background: #fff; color: #333; }
-    .invoice-card {
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; background: #f1f5f9; color: #1e293b; padding: 20px; }
+    .page {
       width: 595px;
-      margin: 20px auto;
+      margin: 0 auto;
+      background: #fff;
+      min-height: 842px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
       border: 1px solid #e2e8f0;
-      border-radius: 12px;
-      overflow: hidden;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
       position: relative;
-      padding-bottom: 80px;
     }
-    .header-bar {
-      background-color: #258ec8;
-      padding: 15px 20px;
-      color: #fff;
+    .header {
+      background-color: #298FCA;
+      height: 75px;
+      padding: 0 0 0 20px;
       display: flex;
-      justify-content: space-between;
       align-items: center;
+      justify-content: space-between;
     }
-    .clinic-web {
+    .logo-box {
+      background-color: #ffffff;
+      height: 100%;
+      padding: 10px 25px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-box img {
+      height: 55px;
+      object-fit: contain;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ffffff;
       font-size: 11px;
-      font-weight: bold;
+      font-weight: 800;
       letter-spacing: 0.5px;
+      margin-right: 30px;
     }
-    .content {
-      padding: 30px;
+    .globe-icon {
+      stroke: #ffffff;
     }
-    .invoice-title {
-      font-size: 18px;
+    .body { padding: 35px 40px; flex-grow: 1; }
+    .section-title { font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .section-title::after { content: ''; flex: 1; height: 1px; background: #e2e8f0; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin-bottom: 25px; }
+    .info-item { display: flex; flex-direction: column; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; }
+    .info-item label { font-size: 9px; color: #64748b; margin-bottom: 3px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; }
+    .info-item span { font-size: 13px; font-weight: 700; color: #0f172a; }
+    .items-table { width: 100%; border-collapse: collapse; margin-bottom: 25px; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
+    .items-table th { background-color: #f8fafc; padding: 12px 14px; font-size: 10px; color: #64748b; font-weight: 800; text-transform: uppercase; text-align: left; border-bottom: 1.5px solid #e2e8f0; }
+    .items-table td { padding: 12px 14px; font-size: 12px; border-bottom: 1px solid #f1f5f9; color: #334155; }
+    .summary-box { background-color: #fafafb; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; font-size: 12px; display: flex; flex-direction: column; gap: 10px; margin-bottom: 25px; }
+    .summary-row { display: flex; justify-content: space-between; color: #475569; }
+    .grand-total { font-size: 16px; font-weight: 900; color: #166534; border-top: 1.5px dashed #cbd5e1; padding-top: 12px; margin-top: 4px; display: flex; justify-content: space-between; }
+    .paid-stamp-row { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #f1f5f9; padding-top: 15px; margin-top: 15px; }
+    .badge-paid {
+      background-color: #22c55e;
+      color: #ffffff;
+      font-size: 11px;
       font-weight: 800;
-      color: #1b3b6f;
-      text-align: center;
-      margin-bottom: 20px;
-      letter-spacing: 1.5px;
-    }
-    .meta-section, .patient-section {
-      border-bottom: 1px solid #e2e8f0;
-      padding-bottom: 12px;
-      margin-bottom: 16px;
-    }
-    .meta-row {
-      display: flex;
-      justify-content: space-between;
-      font-size: 13px;
-    }
-    .meta-label {
-      font-size: 9px;
-      color: #64748b;
-      font-weight: 800;
+      padding: 5px 14px;
+      border-radius: 20px;
       text-transform: uppercase;
-      margin-bottom: 2px;
+      letter-spacing: 1px;
+      display: inline-block;
     }
-    .meta-val {
-      font-weight: 700;
-      color: #1e293b;
-    }
-    .patient-name {
-      font-size: 14px;
-      font-weight: 800;
-      color: #1e293b;
-      margin-top: 4px;
-    }
-    .patient-phone {
-      font-size: 12px;
-      color: #64748b;
-      margin-top: 2px;
-    }
-    .items-table {
+    .footer {
+      background-color: #ACCF37;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
       width: 100%;
-      border-collapse: collapse;
-      margin-bottom: 16px;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      overflow: hidden;
     }
-    .items-table th {
-      background-color: #f1f5f9;
-      padding: 8px;
+    .footer-col {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      color: #ffffff;
       font-size: 10px;
-      color: #64748b;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      height: 24px;
+    }
+    .footer-col.border-left {
+      border-left: 1.5px solid rgba(255, 255, 255, 0.6);
+    }
+    .footer-icon {
+      stroke: #ffffff;
+    }
+    .invoice-tag {
+      font-size: 10px;
       font-weight: 800;
+      background: rgba(41, 143, 202, 0.08);
+      color: #298FCA;
+      padding: 4px 12px;
+      border-radius: 20px;
       text-transform: uppercase;
-      text-align: left;
+      letter-spacing: 1px;
+      border: 1px solid rgba(41, 143, 202, 0.15);
     }
-    .summary-box {
-      background-color: #f8fafc;
-      border: 1px solid #f1f5f9;
-      border-radius: 8px;
-      padding: 12px;
-      font-size: 12px;
-    }
-    .summary-row {
-      display: flex;
-      justify-content: space-between;
-      margin-bottom: 4px;
-    }
-    .grand-total {
-      font-size: 14px;
-      font-weight: 900;
-      color: #10b981;
-      border-top: 1px solid #e2e8f0;
-      padding-top: 6px;
-      margin-top: 6px;
-    }
-    .footer-bar {
-      background-color: #a8ce3a;
-      padding: 10px 20px;
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      display: flex;
-      justify-content: space-between;
-      color: #fff;
-      font-size: 9px;
-      font-weight: bold;
+
+    @media print {
+      body { background: #ffffff; padding: 0; margin: 0; }
+      .page {
+        width: 100vw;
+        max-width: 100%;
+        height: 98vh;
+        min-height: 98vh;
+        border: none;
+        box-shadow: none;
+        margin: 0;
+        border-radius: 0;
+      }
     }
   </style>
 </head>
 <body>
-  <div class="invoice-card">
-    <div class="header-bar">
-      <div style="background: white; border-radius: 4px; padding: 4px 10px; display: inline-block;">
-        <span style="color: #258ec8; font-weight: 900; font-size: 14px; letter-spacing: 1px;">SPIRITUAL</span>
-      </div>
-      <div class="clinic-web">WWW.SPIRITUALHOMEO.COM</div>
+<div class="page">
+  <div class="header">
+    <div class="logo-box">
+      <img src="${logoUrl}" alt="SPIRITUAL HOMEOPATHY" />
     </div>
-    
-    <div class="content">
-      <div class="invoice-title">OFFICIAL INVOICE</div>
-      
-      <div class="meta-section">
-        <div class="meta-row">
-          <div>
-            <div class="meta-label">Invoice Number</div>
-            <div class="meta-val">${invoiceNumber}</div>
-          </div>
-          <div style="text-align: right;">
-            <div class="meta-label">Date & Time</div>
-            <div class="meta-val">${currentDateTime}</div>
-          </div>
-        </div>
-      </div>
-      
-      <div class="patient-section">
-        <div class="meta-label">PATIENT BILL-TO</div>
-        <div class="patient-name">${patientName}</div>
-        <div class="patient-phone">Mobile: +91 ${patientPhone}</div>
-      </div>
-      
-      <table class="items-table">
-        <thead>
-          <tr>
-            <th style="width: 40px; text-align: center;">S.No</th>
-            <th>Product / Medicine Description</th>
-            <th style="text-align: right; width: 100px;">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${itemRows}
-        </tbody>
-      </table>
-      
-      <div class="summary-box">
-        <div class="summary-row">
-          <span>Subtotal</span>
-          <span>₹${subtotal.toFixed(2)}</span>
-        </div>
-        ${couponDiscount > 0 ? `
-        <div class="summary-row" style="color: #258ec8;">
-          <span>Coupon Discount (${appliedCoupon?.code})</span>
-          <span>- ₹${couponDiscount.toFixed(2)}</span>
-        </div>` : ''}
-        ${pointsDiscount > 0 ? `
-        <div class="summary-row" style="color: #10b981;">
-          <span>Points Redeemed</span>
-          <span>- ₹${pointsDiscount.toFixed(2)}</span>
-        </div>` : ''}
-        <div class="summary-row grand-total">
-          <strong>Grand Total Paid</strong>
-          <strong>₹${grandTotal.toFixed(2)}</strong>
-        </div>
-      </div>
-    </div>
-    
-    <div class="footer-bar">
-      <span>☎ 9095 176 176</span>
-      <span>SPIRITUALHOMEO@GMAIL.COM</span>
-      <span>CHANDANAGAR, HYD, TS</span>
+    <div class="header-right">
+      <svg class="globe-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+      <span>WWW.SPIRITUALHOMEO.COM</span>
     </div>
   </div>
-  <script>
-    window.onload = function() { window.print(); }
-  </script>
+
+  <div class="body">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px;">
+      <h2 style="font-size: 16px; font-weight: 900; letter-spacing: 1px; color: #1e293b; text-transform: uppercase;">Product Invoice</h2>
+      <div class="invoice-tag">INVOICE</div>
+    </div>
+
+    <div class="invoice-details">
+      <div class="section-title">Invoice Details</div>
+      <div class="info-grid">
+        <div class="info-item"><label>Invoice Number</label><span>${invoiceNumber}</span></div>
+        <div class="info-item"><label>Date & Time</label><span>${currentDateTime}</span></div>
+        <div class="info-item"><label>Patient Name</label><span>${patientName}</span></div>
+        <div class="info-item"><label>Contact Phone</label><span>+91 ${patientPhone}</span></div>
+      </div>
+    </div>
+    
+    <div class="section-title">Billed Items</div>
+    <table class="items-table">
+      <thead>
+        <tr>
+          <th style="width: 50px; text-align: center;">S.No</th>
+          <th>Product / Medicine Description</th>
+          <th style="text-align: right; width: 120px;">Price</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${itemRows}
+      </tbody>
+    </table>
+    
+    <div class="summary-box">
+      <div class="summary-row">
+        <span>Subtotal</span>
+        <span>₹${subtotal.toFixed(2)}</span>
+      </div>
+      ${couponDiscount > 0 ? `
+      <div class="summary-row" style="color: #258ec8; font-weight: 600;">
+        <span>Coupon Discount (${appliedCoupon?.code})</span>
+        <span>- ₹${couponDiscount.toFixed(2)}</span>
+      </div>` : ''}
+      ${pointsDiscount > 0 ? `
+      <div class="summary-row" style="color: #10b981; font-weight: 600;">
+        <span>Points Redeemed</span>
+        <span>- ₹${pointsDiscount.toFixed(2)}</span>
+      </div>` : ''}
+      <div class="grand-total">
+        <span>Grand Total Paid</span>
+        <span>₹${grandTotal.toFixed(2)}</span>
+      </div>
+    </div>
+
+    <div class="paid-stamp-row">
+      <div style="font-size: 11px; color: #64748b; line-height: 1.5;">
+        Thank you for choosing SPH.<br/>
+        Keep healthy, stay spiritual.
+      </div>
+      <span class="badge-paid">PAID ✓</span>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="footer-col">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+      <span>9095 176 176</span>
+    </div>
+    <div class="footer-col border-left">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+      <span>SPIRITUALHOMEO@GMAIL.COM</span>
+    </div>
+    <div class="footer-col border-left">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+      <span>${displayBranch}</span>
+    </div>
+  </div>
+</div>
+<script>
+  window.onload = function() { window.print(); }
+</script>
 </body>
 </html>`;
 

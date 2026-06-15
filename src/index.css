@@ -904,6 +904,12 @@ tr:hover td {
   to { opacity: 1; transform: translateY(0); }
 }
 
+@keyframes pulse-ring {
+  0%   { box-shadow: 0 0 0 0 rgba(255,255,255,0.7); }
+  70%  { box-shadow: 0 0 0 8px rgba(255,255,255,0); }
+  100% { box-shadow: 0 0 0 0 rgba(255,255,255,0); }
+}
+
 .fade-in {
   animation: fadeIn 0.5s ease forwards;
 }
@@ -1018,4 +1024,31 @@ button:focus-visible,
 button:active {
   outline: none !important;
   box-shadow: none !important;
+}
+
+@keyframes slideInFromRight {
+  from {
+    opacity: 0;
+    transform: translateX(60px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Enforce black text and placeholder colors for high visibility in forms */
+input::placeholder,
+textarea::placeholder,
+select::placeholder,
+.glass-input::placeholder {
+  color: #000000 !important;
+  opacity: 0.75 !important;
+}
+
+input,
+textarea,
+select,
+.glass-input {
+  color: #000000 !important;
 }

@@ -20,6 +20,8 @@ import SalaryManagement from './SalaryManagement';
 import AddStaff from './AddStaff';
 import HRTargetTab from './HRTargetTab';
 import DoctorTimingsManager from './DoctorTimingsManager';
+import CheckoutUnlocks from './CheckoutUnlocks';
+import AmountChangeRequests from './AmountChangeRequests';
 
 // ── helpers ────────────────────────────────────────────────────────
 const getTodayISO = () => {
@@ -54,6 +56,8 @@ const HRDashboard = () => {
   const [activeToday, setActiveToday] = useState(0);
   const [monthAttendance, setMonthAttendance] = useState({ logins: 0, unique: 0 });
   const [pendingLeaves, setPendingLeaves] = useState([]);
+  const [pendingUnlocks, setPendingUnlocks] = useState([]);
+  const [pendingAmountRequests, setPendingAmountRequests] = useState([]);
   const [allPatients, setAllPatients] = useState([]);
   const [dashLoading, setDashLoading] = useState(true);
 
@@ -114,6 +118,28 @@ const HRDashboard = () => {
         const tb = b.createdAt?.toDate?.() || new Date(b.createdAt || 0);
         return tb - ta;
       }));
+    });
+  }, []);
+
+  // ── Real-time pending unlocks ───────────────────────────────────
+  useEffect(() => {
+    const q = query(collection(db, 'checkout_unlock_requests'), where('status', '==', 'pending'));
+    return onSnapshot(q, snap => {
+      const list = []; snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      setPendingUnlocks(list.sort((a, b) => {
+        const ta = a.createdAt?.toDate?.() || new Date(a.createdAt || 0);
+        const tb = b.createdAt?.toDate?.() || new Date(b.createdAt || 0);
+        return tb - ta;
+      }));
+    });
+  }, []);
+
+  // ── Real-time pending amount change requests ─────────────────────
+  useEffect(() => {
+    const q = query(collection(db, 'hr_amount_requests'), where('status', '==', 'pending'));
+    return onSnapshot(q, snap => {
+      const list = []; snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      setPendingAmountRequests(list);
     });
   }, []);
 
@@ -186,7 +212,7 @@ const HRDashboard = () => {
   // ── Sidebar nav items ─────────────────────────────────────────
   const navItems = [
     { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-    { id: 'hr', icon: Users, label: 'HR', badge: pendingLeaves.length },
+    { id: 'hr', icon: Users, label: 'HR', badge: pendingLeaves.length + pendingUnlocks.length + pendingAmountRequests.length },
     { id: 'targets', icon: Target, label: 'Set Target' },
     { id: 'staff', icon: UserPlus, label: 'Add Staff' },
     { id: 'timings', icon: Clock, label: 'Doctor Timings' },
@@ -197,19 +223,54 @@ const HRDashboard = () => {
       {/* ── Sidebar ──────────────────────────────────────────── */}
       <aside className={`sidebar ${isCollapsed ? 'collapsed' : ''}`}>
         {/* Logo row */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: isCollapsed ? 'center' : 'space-between', gap: '8px', padding: '16px', borderBottom: '1px solid rgba(0,0,0,0.1)' }}>
+        <div style={{
+          display: 'flex',
+          flexDirection: isCollapsed ? 'column' : 'row',
+          alignItems: 'center',
+          justifyContent: isCollapsed ? 'center' : 'space-between',
+          gap: '8px',
+          padding: isCollapsed ? '16px 8px 12px 8px' : '16px 16px 12px 16px',
+          margin: isCollapsed ? '-16px -8px 0 -8px' : '-16px -16px 0 -16px',
+          backgroundColor: '#ffffff',
+          borderBottom: '1px solid rgba(0, 0, 0, 0.1)',
+          width: 'calc(100% + ' + (isCollapsed ? '16px' : '32px') + ')',
+          transition: 'all 0.3s ease'
+        }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
-            <img src={logo} alt="Logo" style={{ height: isCollapsed ? '35px' : '40px', transition: 'all 0.3s ease' }} />
+            <img src={logo} alt="Logo" style={{ height: isCollapsed ? '35px' : '45px', transition: 'all 0.3s ease' }} />
             {!isCollapsed && (
-              <span style={{ color: 'var(--primary-color)', fontWeight: '700', fontSize: '0.85rem', whiteSpace: 'nowrap' }}>
+              <span style={{
+                color: 'var(--primary-color)',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                lineHeight: '1.2',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
+                display: 'block'
+              }}>
                 SPH HR Portal
               </span>
             )}
           </div>
-          <button onClick={toggleSidebar} style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: '4px', color: 'var(--primary-color)' }}>
-            {isCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          <button
+            onClick={toggleSidebar}
+            className="sidebar-toggle-btn"
+            style={{
+              border: 'none',
+              background: 'transparent',
+              cursor: 'pointer',
+              padding: '6px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            {isCollapsed ? <ChevronRight size={20} color="var(--primary-color)" /> : <ChevronLeft size={20} color="var(--primary-color)" />}
           </button>
         </div>
+        <p className="sidebar-text" style={{ color: 'rgba(255, 255, 255, 0.8)', fontSize: '0.75rem', fontWeight: 700, textAlign: 'center', marginTop: '-12px' }}>
+          HR Portal
+        </p>
 
         {/* User info */}
         {!isCollapsed && (
@@ -439,7 +500,9 @@ const HRDashboard = () => {
             <div style={{ display: 'flex', gap: '0', marginBottom: '28px', borderBottom: '2px solid rgba(255,255,255,0.06)' }}>
               {[
                 { id: 'leaves', label: 'Leave Requests', badge: pendingLeaves.length },
-                { id: 'salary', label: 'Salary & Payroll' }
+                { id: 'salary', label: 'Salary & Payroll' },
+                { id: 'unlocks', label: 'Checkout Unlocks', badge: pendingUnlocks.length },
+                { id: 'amount_changes', label: 'Amount Changes', badge: pendingAmountRequests.length }
               ].map(({ id, label, badge }) => (
                 <button
                   key={id}
@@ -472,6 +535,8 @@ const HRDashboard = () => {
 
             {hrSubTab === 'leaves' && <LeaveApprovals />}
             {hrSubTab === 'salary' && <SalaryManagement />}
+            {hrSubTab === 'unlocks' && <CheckoutUnlocks />}
+            {hrSubTab === 'amount_changes' && <AmountChangeRequests />}
           </div>
         )}
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { auth, db } from '../firebase';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, RecaptchaVerifier, signInWithPhoneNumber } from 'firebase/auth';
 import { collection, query, where, getDocs, addDoc, serverTimestamp, doc, getDoc, updateDoc } from 'firebase/firestore';
@@ -20,6 +20,20 @@ const Login = () => {
 
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+
+  // Clean up reCAPTCHA verifier on unmount
+  useEffect(() => {
+    return () => {
+      if (window.recaptchaVerifier) {
+        try {
+          window.recaptchaVerifier.clear();
+        } catch (e) {
+          console.warn('Error clearing recaptcha on unmount:', e);
+        }
+        window.recaptchaVerifier = null;
+      }
+    };
+  }, []);
 
   const handleSendOTP = async (e) => {
     e.preventDefault();
@@ -80,7 +94,11 @@ const Login = () => {
       setVerificationId(result.verificationId);
     } catch (err) {
       console.error('Error sending OTP:', err);
-      setError(err.message || 'Failed to send OTP.');
+      if (err.code === 'auth/too-many-requests') {
+        setError('Too many requests. Please wait a few minutes before trying to send another verification OTP code.');
+      } else {
+        setError(err.message || 'Failed to send OTP.');
+      }
       if (window.recaptchaVerifier) {
         try {
           window.recaptchaVerifier.clear();
@@ -122,7 +140,11 @@ const Login = () => {
       });
     } catch (err) {
       console.warn('OTP verification failed:', err);
-      setError('Invalid code. Please try again.');
+      if (err.code === 'auth/too-many-requests') {
+        setError('Too many verification attempts. Please wait a few minutes and try again.');
+      } else {
+        setError('Invalid code. Please try again.');
+      }
     } finally {
       setIsLoading(false);
     }
@@ -207,6 +229,8 @@ const Login = () => {
       console.error('Login error:', err);
       if (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password') {
         setError('Invalid username or password.');
+      } else if (err.code === 'auth/too-many-requests') {
+        setError('Too many failed login attempts. This account has been temporarily locked. Please wait a few minutes and try again.');
       } else {
         setError('Login failed: ' + err.message);
       }
@@ -356,7 +380,7 @@ const Login = () => {
         <style>{`
           .grecaptcha-badge { display: none !important; }
         `}</style>
-        <div id="recaptcha-container" style={{ display: 'none' }}></div>
+        <div id="recaptcha-container"></div>
       </div>
     </div>
   );

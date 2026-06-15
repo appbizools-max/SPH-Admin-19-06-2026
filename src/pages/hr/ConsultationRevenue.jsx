@@ -117,6 +117,12 @@ const ConsultationRevenue = () => {
 
   const filteredRevenuePatients = useMemo(() => {
     return patients.filter(patient => {
+      // Exclude Consultation & Medicine Fee payments from Consultation Revenue calculations
+      const isConsultationPayment = patient.paymentStatus === 'paid'
+        ? (!patient.itemsPaid || patient.itemsPaid.consultation > 0 || (patient.itemsPaid.consultation === undefined && patient.itemsPaid.medicine === undefined))
+        : true;
+      if (!isConsultationPayment) return false;
+
       // 1. Search term match (Name or Phone)
       const matchesSearch = !revenueSearch.trim() ||
         (patient.fullName && patient.fullName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
@@ -185,16 +191,17 @@ const ConsultationRevenue = () => {
 
   // Derived revenue stats
   const paidPatients = useMemo(() => filteredRevenuePatients.filter(p => p.paymentStatus === 'paid'), [filteredRevenuePatients]);
-  const totalCollectedFees = useMemo(() => paidPatients.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0), [paidPatients]);
-  const cashCollected = useMemo(() => paidPatients.filter(p => p.paymentMethod === 'cash').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0), [paidPatients]);
-  const upiCollected = useMemo(() => paidPatients.filter(p => p.paymentMethod === 'upi').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0), [paidPatients]);
-  const cardCollected = useMemo(() => paidPatients.filter(p => p.paymentMethod === 'card').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0), [paidPatients]);
+  const totalCollectedFees = useMemo(() => paidPatients.reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0), [paidPatients]);
+  const cashCollected = useMemo(() => paidPatients.filter(p => p.paymentMethod === 'cash').reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0), [paidPatients]);
+  const upiCollected = useMemo(() => paidPatients.filter(p => p.paymentMethod === 'upi').reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0), [paidPatients]);
+  const cardCollected = useMemo(() => paidPatients.filter(p => p.paymentMethod === 'card').reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0), [paidPatients]);
 
   const top4Channels = useMemo(() => {
     const sourceStats = {};
     paidPatients.forEach(p => {
       const s = p.source || 'Walk-in';
-      sourceStats[s] = (sourceStats[s] || 0) + (Number(p.paymentAmount) || 0);
+      const amt = Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0));
+      sourceStats[s] = (sourceStats[s] || 0) + amt;
     });
     return Object.entries(sourceStats)
       .sort((a, b) => b[1] - a[1])
@@ -221,7 +228,7 @@ const ConsultationRevenue = () => {
       const name = patient.fullName || "N/A";
       const phone = patient.phone || "N/A";
       const branch = patient.branchName || "Main Branch";
-      const amount = patient.paymentStatus === 'paid' ? (patient.paymentAmount || 600) : 0;
+      const amount = patient.paymentStatus === 'paid' ? (patient.itemsPaid?.consultation !== undefined ? patient.itemsPaid.consultation : (patient.paymentAmount || 600)) : 0;
       const method = patient.paymentStatus === 'paid' ? (patient.paymentMethod || "N/A").toUpperCase() : "N/A";
       const dateTime = patient.paymentCollectedAt ? new Date(patient.paymentCollectedAt).toLocaleString() : (patient.appointmentDate ? formatDateToDisplay(patient.appointmentDate) : "N/A");
       const status = patient.paymentStatus === 'paid' ? "PAID" : "NOT PAID";
@@ -445,7 +452,7 @@ const ConsultationRevenue = () => {
                   </tr>
                 ) : (
                   paginatedPatients.map((patient, index) => {
-                    const amount = patient.paymentStatus === 'paid' ? (patient.paymentAmount || 600) : 0;
+                    const amount = patient.paymentStatus === 'paid' ? (patient.itemsPaid?.consultation !== undefined ? patient.itemsPaid.consultation : (patient.paymentAmount || 600)) : 0;
                     const method = patient.paymentStatus === 'paid' ? (patient.paymentMethod || "N/A").toUpperCase() : "N/A";
                     const dateTime = patient.paymentCollectedAt 
                       ? new Date(patient.paymentCollectedAt).toLocaleString('en-IN') 

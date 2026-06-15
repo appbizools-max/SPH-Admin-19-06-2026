@@ -1,14 +1,15 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { auth, db, storage } from '../../firebase';
 import { signOut } from 'firebase/auth';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { collection, query, where, getDocs, addDoc, doc, updateDoc, onSnapshot, serverTimestamp, orderBy, limit, startAfter } from 'firebase/firestore';
+import { collection, query, where, getDocs, getDoc, addDoc, doc, updateDoc, onSnapshot, serverTimestamp, orderBy, limit, startAfter, deleteDoc } from 'firebase/firestore';
 import { generateRegistrationId } from '../../utils/idGenerator';
 import {
-  LogOut, Users, Plus, Upload, X, Eye, FileText, CheckCircle2,
+  LogOut, Users, Plus, Upload, X, Eye, EyeOff, FileText, CheckCircle2,
   Clock, Briefcase, Calendar, Phone, Mail, User, BookOpen,
   MapPin, Check, Trash2, Coins, Search, FilePen, Download, Send, ArrowRight, Lock,
-  MessageCircle, CalendarClock, Building2, Stethoscope, RefreshCw, CalendarPlus, UserSearch, Megaphone, ChevronDown
+  MessageCircle, CalendarClock, Building2, Stethoscope, RefreshCw, CalendarPlus, UserSearch, Megaphone, ChevronDown, Apple,
+  ArrowUp, ArrowDown, ChevronLeft, ChevronRight, Info, Maximize2, Video, Folder, FolderOpen, Image as ImageIcon
 } from 'lucide-react';
 import logo from '../../assets/SPH ADMIN.png';
 import { useAuth } from '../../contexts/AuthContext';
@@ -20,6 +21,20 @@ const RAZORPAY_KEY_ID = 'rzp_test_SvVDajnY9Rt7H3';
 const RAZORPAY_KEY_SECRET = '29fAlDTfkRnB00t2FKv5GAlK';
 // Inverted base64 app icon logo for PDF header
 const APP_ICON_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAARkAAAEZCAIAAAAscsZAAAAACXBIWXMAABJ0AAASdAHeZh94AAAFXGlUWHRYTUw6Y29tLmFkb2JlLnhtcAAAAAAAPD94cGFja2V0IGJlZ2luPSfvu78nIGlkPSdXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQnPz4KPHg6eG1wbWV0YSB4bWxuczp4PSdhZG9iZTpuczptZXRhLyc+CjxyZGY6UkRGIHhtbG5zOnJkZj0naHR0cDovL3d3dy53My5vcmcvMTk5OS8wMi8yMi1yZGYtc3ludGF4LW5zIyc+CgogPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9JycKICB4bWxuczpBdHRyaWI9J2h0dHA6Ly9ucy5hdHRyaWJ1dGlvbi5jb20vYWRzLzEuMC8nPgogIDxBdHRyaWI6QWRzPgogICA8cmRmOlNlcT4KICAgIDxyZGY6bGkgcmRmOnBhcnNlVHlwZT0nUmVzb3VyY2UnPgogICAgIDxBdHRyaWI6Q3JlYXRlZD4yMDI2LTA1LTMxPC9BdHRyaWI6Q3JlYXRlZD4KICAgICA8QXR0cmliOkRhdGE+eyZxdW90O2RvYyZxdW90OzomcXVvdDtEQUhGYUk0MkVhcyZxdW90OywmcXVvdDt1c2VyJnF1b3Q7OiZxdW90O1VBRkhvNTkwX0xVJnF1b3Q7LCZxdW90O2JyYW5kJnF1b3Q7OiZxdW90O0plZXZhbiBSZWRkeSZxdW90O308L0F0dHJpYjpEYXRhPgogICAgIDxBdHRyaWI6RXh0SWQ+ZDg4ZDIxNGUtOWFlYi00YWQ0LWI2ZGQtYjVhMTE5YWVkNmUwPC9BdHRyaWI6RXh0SWQ+CiAgICAgPEF0dHJpYjpGYklkPjUyNTI2NTkxNDE3OTU4MDwvQXR0cmliOkZiSWQ+CiAgICAgPEF0dHJpYjpUb3VjaFR5cGU+MjwvQXR0cmliOlRvdWNoVHlwZT4KICAgIDwvcmRmOmxpPgogICA8L3JkZjpTZXE+CiAgPC9BdHRyaWI6QWRzPgogPC9yZGY6RGVzY3JpcHRpb24+CgogPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9JycKICB4bWxuczpkYz0naHR0cDovL3B1cmwub3JnL2RjL2VsZW1lbnRzLzEuMS8nPgogIDxkYzp0aXRsZT4KICAgPHJkZjpBbHQ+CiAgICA8cmRmOmxpIHhtbDpsYW5nPSd4LWRlZmF1bHQnPkxvY2FsTmVlZHMgJmFtcDtKb2JzIC0gMTA8L3JkZjpsaT4KICAgPC9yZGY6QWx0PgogIDwvZGM6dGl0bGU+CiA8L3JkZjpEZXNjcmlwdGlvbj4KCiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0nJwogIHhtbG5zOnBkZj0naHR0cDovL25zLmFkb2JlLmNvbS9wZGYvMS4zLyc+CiAgPHBkZjpBdXRob3I+UHJlZXRoYW0gcmFtIEF2YWxhPC9wZGY6QXV0aG9yPgogPC9yZGY6RGVzY3JpcHRpb24+CgogPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9JycKICB4bWxuczp4bXA9J2h0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8nPgogIDx4bXA6Q3JlYXRvclRvb2w+Q2FudmEgKFJlbmRlcmVyKSBkb2M9REFIRmFJNDJFYXMgdXNlcj1VQUZIbzU5MF9MVSBicmFuZD1KZWV2YW4gUmVkZHk8L3htcDpDcmVhdG9yVG9vbD4KIDwvcmRmOkRlc2NyaXB0aW9uPgo8L3JkZjpSREY+CjwveDp4bXBtZXRhPgo8P3hwYWNrZXQgZW5kPSdyJz8+WkY3+QAAAE5lWElmTU0AKgAAAAgABAEaAAUAAAABAAAAPgEbAAUAAAABAAAARgEoAAMAAAABAAIAAAITAAMAAAABAAEAAAAAAAAAAAB4AAAAAQAAAHgAAAAByZF2EwAAI0FJREFUeJzt3Xl8FPX9P/DPzOx9Z3dzbO47IYQI4UY5FDxQOby1B62VVq3fb+vXtvpr1fqVeqDWVmtti7RaChUpXhSUinILcsmRkJBArs197ZG9d2dn5vsH/CiFQDKzn83uzr6fD/6APPjMvAN57cx85nMQHMchAEDEyFgXAIBIQJYAwAOyBAAekCUA8IAsAYAHZAkAPCBLAOABWQIAD8gSAHhAlgDAA7IEAB6QJQDwgCwBgAdkCQA8IEsA4AFZAgAPyBIAeECWAMADsgQAHpAlAPCALAGAB2QJADwgSwDgAVkCAA/IEgB4QJYAwAOyBAAekCUA8IAsAYAHZAkAPCBLAOABWQIAD8gSAHhAlgDAA7IEAB6QJQDwgCwBgAdkCQA8IEsA4AFZAgAPyBIAeECWAMADsgQAHpAlAPCALAGAB2QJADwgSwDgAVkCAA/IEgB4QJYAwAOyBAAekCUA8IAsAYAHZAkAPCBLAOABWQIAD8gSAHhAlgDAA7IEAB6QJQDwgCwBgAdkCQA8IEsA4AFZAgAPyBIAeECWAMADsgQAHpAlAPCALAGAB2QJADwgSwDgAVkCAA/IEgB4QJYAwAOyBAAekCUA8IAsAYAHZAkAPCBLAOABWQIAj/8Dby64yJO0J5oAAAAASUVORK5CYII=';
+
+const loadHtml2Pdf = () => {
+  return new Promise((resolve, reject) => {
+    if (window.html2pdf) {
+      resolve(window.html2pdf);
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+    script.onload = () => resolve(window.html2pdf);
+    script.onerror = (err) => reject(err);
+    document.body.appendChild(script);
+  });
+};
 
 const DEFAULT_MEDICINES = [
   { name: 'NASH sulph', timing: 'morning medicine' },
@@ -92,6 +107,11 @@ const getDoctorSchedulesAndTimings = (doctorName, doctorObj) => {
   }));
 };
 
+const normalizeBranchName = (name) => {
+  if (!name) return '';
+  return name.toLowerCase().replace(/\s*branch\s*/i, '').replace(/[^a-z0-9]/g, '').trim();
+};
+
 const generateSlotsForSelected = (doctorName, doctorObj, branchName, dateString) => {
   if (!doctorName || !branchName || !dateString) return [];
   const dateParts = dateString.split('-');
@@ -102,7 +122,7 @@ const generateSlotsForSelected = (doctorName, doctorObj, branchName, dateString)
 
   const dayTimings = [];
   (timings || []).forEach(t => {
-    if (t.branch.toUpperCase() !== branchName.toUpperCase()) return;
+    if (normalizeBranchName(t.branch) !== normalizeBranchName(branchName)) return;
     if (t.daySchedule) {
       const ivs = t.daySchedule[day] || t.daySchedule[String(day)] || [];
       if (ivs.length > 0) {
@@ -161,6 +181,199 @@ const parseTimeStr = (timeStr) => {
   if (ampm === 'PM' && hours < 12) hours += 12;
   if (ampm === 'AM' && hours === 12) hours = 0;
   return hours * 60 + mins;
+};
+
+const getCanonicalBranchName = (name) => {
+  if (!name) return '';
+  const normalized = name.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (normalized.includes('kphb')) return 'KPHB Branch';
+  if (normalized.includes('madhapur')) return 'Madhapur Branch';
+  if (normalized.includes('chandnagar') || normalized.includes('chandanagar') || normalized.includes('chanda nagar')) return 'Chandanagar Branch';
+  if (normalized.includes('kukatpally')) return 'Kukatpally Branch';
+  if (normalized.includes('dilsukhnagar') || normalized.includes('dilshuknagar') || normalized.includes('dsnr')) return 'Dilshuknagar Branch';
+  if (normalized.includes('nallagandla')) return 'Nallagandla Branch';
+  return name.replace(/\b[a-z]/g, (char) => char.toUpperCase()).replace(/\s+/g, ' ').trim();
+};
+
+const getDoctorScheduledDaysAtBranch = (doctor, branchName) => {
+  if (!doctor || !branchName || !doctor.timings) return '';
+  
+  const daysOfWeekNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const workingDays = new Set();
+  
+  const normBranch = branchName.toLowerCase().replace(/\s*branch\s*/i, '').trim();
+  
+  doctor.timings.forEach(t => {
+    const bName = t.branch || '';
+    if (bName.toLowerCase().replace(/\s*branch\s*/i, '').trim() !== normBranch) return;
+    
+    if (t.daySchedule) {
+      [0, 1, 2, 3, 4, 5, 6].forEach(d => {
+        const ivs = t.daySchedule[d] || t.daySchedule[String(d)] || [];
+        if (ivs.length > 0) {
+          workingDays.add(d);
+        }
+      });
+    } else if (t.dayOfWeek) {
+      t.dayOfWeek.forEach(d => {
+        if (t.intervals && t.intervals.length > 0) {
+          workingDays.add(d);
+        }
+      });
+    }
+  });
+  
+  if (workingDays.size === 0) return 'No scheduled days at this branch';
+  
+  return Array.from(workingDays)
+    .sort((a, b) => a - b)
+    .map(d => daysOfWeekNames[d])
+    .join(', ');
+};
+
+const isDoctorScheduledAtBranchOnDate = (doctor, branchName, dateObj) => {
+  if (!doctor || !branchName || !dateObj || !doctor.timings) return false;
+  const day = dateObj.getDay();
+  const normBranch = branchName.toLowerCase().replace(/\s*branch\s*/i, '').trim();
+  
+  let worksOnDay = false;
+  doctor.timings.forEach(t => {
+    const bName = t.branch || '';
+    if (bName.toLowerCase().replace(/\s*branch\s*/i, '').trim() !== normBranch) return;
+    
+    if (t.daySchedule) {
+      const ivs = t.daySchedule[day] || t.daySchedule[String(day)] || [];
+      if (ivs.length > 0) {
+        worksOnDay = true;
+      }
+    } else if (t.dayOfWeek && t.dayOfWeek.includes(day)) {
+      if (t.intervals && t.intervals.length > 0) {
+        worksOnDay = true;
+      }
+    }
+  });
+  return worksOnDay;
+};
+
+const isSlotBlockedByNoShow = (slotTimeStr, dateString, noShows) => {
+  if (!noShows || noShows.length === 0) return false;
+  
+  const parseTimeToMinutes = (timeStr) => {
+    const match = timeStr.match(/(\d+):(\d+)\s*(AM|PM)/i);
+    if (!match) return 0;
+    let hours = parseInt(match[1], 10);
+    const minutes = parseInt(match[2], 10);
+    const ampm = match[3].toUpperCase();
+    if (ampm === 'PM' && hours < 12) hours += 12;
+    if (ampm === 'AM' && hours === 12) hours = 0;
+    return hours * 60 + minutes;
+  };
+  
+  const slotMin = parseTimeToMinutes(slotTimeStr);
+  
+  for (const ns of noShows) {
+    if (ns.type === 'date_range') {
+      if (dateString < ns.startDate || dateString > ns.endDate) {
+        continue;
+      }
+    } else {
+      if (ns.date !== dateString) {
+        continue;
+      }
+    }
+    
+    if (ns.type === 'session') {
+      if (ns.session === 'all') {
+        return true;
+      }
+      if (ns.session === 'morning') {
+        if (slotMin < 840) return true; // before 2:00 PM
+      }
+      if (ns.session === 'evening') {
+        if (slotMin >= 840) return true; // after 2:00 PM
+      }
+    } else if (ns.type === 'time_range') {
+      const parse24hToMinutes = (tStr) => {
+        if (!tStr) return 0;
+        const parts = tStr.split(':');
+        if (parts.length < 2) return 0;
+        return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+      };
+      const nsStart = parse24hToMinutes(ns.startTime);
+      const nsEnd = parse24hToMinutes(ns.endTime);
+      if (slotMin >= nsStart && slotMin < nsEnd) {
+        return true;
+      }
+    } else {
+      // type === 'date'
+      return true;
+    }
+  }
+  
+  return false;
+};
+
+const doctorWorksAtBranch = (doctor, userData) => {
+  if (!userData) return false;
+  if (userData.role === 'admin' || userData.role === 'superadmin') return true;
+
+  const uBranchId = userData.branchId || '';
+  const uBranchName = userData.branchName || '';
+  
+  const normalizeBranch = (branch) => {
+    if (!branch) return '';
+    const str = branch.toLowerCase().trim();
+    if (str.includes('kphb')) return 'kphb';
+    if (str.includes('chnr') || str.includes('chandanagar') || str.includes('chandnagar')) return 'chandnagar';
+    if (str.includes('dsnr') || str.includes('dilsukhnagar') || str.includes('dilshuknagar')) return 'dilshuknagar';
+    if (str.includes('nallagandla')) return 'nallagandla';
+    return str.replace(/\s*branch\s*/i, '').trim();
+  };
+
+  const normUserId = normalizeBranch(uBranchId);
+  const normUserName = normalizeBranch(uBranchName);
+
+  // Check branchName/branchId in doctor document
+  const dBranchId = doctor.branchId || '';
+  const dBranchName = doctor.branchName || '';
+  
+  if (dBranchId && (normalizeBranch(dBranchId) === normUserId || normalizeBranch(dBranchId) === normUserName)) return true;
+  if (dBranchName && (normalizeBranch(dBranchName) === normUserId || normalizeBranch(dBranchName) === normUserName)) return true;
+
+  // Check in doctor.timings
+  if (doctor.timings && Array.isArray(doctor.timings)) {
+    const works = doctor.timings.some(t => {
+      const normB = normalizeBranch(t.branch);
+      return normB === normUserId || normB === normUserName;
+    });
+    if (works) return true;
+  }
+
+  // Check in doctor.branches
+  if (doctor.branches && Array.isArray(doctor.branches)) {
+    const works = doctor.branches.some(b => {
+      const normB = normalizeBranch(b);
+      return normB === normUserId || normB === normUserName;
+    });
+    if (works) return true;
+  }
+
+  // Check hardcoded schedule lookup
+  const cleanDocName = (doctor.name || '').toLowerCase().replace('dr. ', '').replace('dr ', '').trim();
+  for (const [key, value] of Object.entries(DOCTOR_SCHEDULES)) {
+    const cleanKey = key.toLowerCase().replace('dr. ', '').replace('dr ', '').trim();
+    if (cleanKey === cleanDocName) {
+      if (value.branches && Array.isArray(value.branches)) {
+        const works = value.branches.some(b => {
+          const normB = normalizeBranch(b);
+          return normB === normUserId || normB === normUserName;
+        });
+        if (works) return true;
+      }
+    }
+  }
+
+  return false;
 };
 
 const CustomSelect = ({ value, onChange, options, disabled, placeholder }) => {
@@ -224,8 +437,98 @@ const CustomSelect = ({ value, onChange, options, disabled, placeholder }) => {
   );
 };
 
+const normalizeDateToYYYYMMDD = (dateStr) => {
+  if (!dateStr) return '';
+
+  // If it's a Firestore timestamp
+  if (dateStr.seconds) {
+    const d = new Date(dateStr.seconds * 1000);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
+
+  if (typeof dateStr !== 'string') {
+    try {
+      const d = new Date(dateStr);
+      if (!isNaN(d.getTime())) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+      }
+    } catch (e) { }
+    return '';
+  }
+
+  if (dateStr.includes('T')) {
+    return dateStr.split('T')[0];
+  }
+  if (dateStr.includes('/')) {
+    const parts = dateStr.split('/');
+    if (parts.length === 3) {
+      if (parts[2].length === 4) {
+        // DD/MM/YYYY -> YYYY-MM-DD
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+  }
+  if (dateStr.includes('-')) {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        return dateStr; // already YYYY-MM-DD
+      } else {
+        // DD-MM-YYYY -> YYYY-MM-DD
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+  }
+  try {
+    const d = new Date(dateStr);
+    if (!isNaN(d.getTime())) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+  } catch (e) { }
+  return dateStr;
+};
+
 const ReceptionDashboard = () => {
   const { userData } = useAuth();
+
+  const sendPushNotification = async (userId, title, body, type = 'general') => {
+    if (!userId) return;
+    try {
+      const userSnap = await getDoc(doc(db, 'patients', userId));
+      if (userSnap.exists()) {
+        const token = userSnap.data().expoPushToken;
+        if (token) {
+          await fetch('https://exp.host/--/api/v2/push/send', {
+            method: 'POST',
+            headers: {
+              'Accept': 'application/json',
+              'Accept-encoding': 'gzip, deflate',
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              to: token,
+              sound: 'default',
+              title,
+              body,
+              data: { type },
+            }),
+          });
+          console.log(`[push] Sent push notification to user ${userId}`);
+        }
+      }
+    } catch (err) {
+      console.warn('[push] Error sending push notification:', err);
+    }
+  };
 
   const normalizeBranch = (branch) => {
     if (!branch) return '';
@@ -299,19 +602,144 @@ const ReceptionDashboard = () => {
   };
 
   const [activeTab, setActiveTab] = useState('dashboard'); // dashboard, patients, register, requests, billing, followups
+  const [billingSubTab, setBillingSubTab] = useState('general'); // general, nutrition
+  const [nutritionPlans, setNutritionPlans] = useState([]);
+  const [showNutritionEditModal, setShowNutritionEditModal] = useState(false);
+  const [selectedNutritionPlan, setSelectedNutritionPlan] = useState(null);
+  const [showNutritionPayModal, setShowNutritionPayModal] = useState(false);
+  const [selectedNutritionPayPlan, setSelectedNutritionPayPlan] = useState(null);
+
+  // Nutrition edit fields
+  const [editNutritionAge, setEditNutritionAge] = useState('');
+  const [editNutritionHeight, setEditNutritionHeight] = useState('');
+  const [editNutritionWeight, setEditNutritionWeight] = useState('');
+  const [editNutritionBmi, setEditNutritionBmi] = useState(0);
+  const [editNutritionAmount, setEditNutritionAmount] = useState('500');
+  const [editNutritionDeficiencies, setEditNutritionDeficiencies] = useState([]);
+  const [editNutritionDisorders, setEditNutritionDisorders] = useState({ sugar: false, bp: false, thyroid: false });
+  const [editNutritionOtherDiseases, setEditNutritionOtherDiseases] = useState('');
+  const [editNutritionSymptoms, setEditNutritionSymptoms] = useState('');
+  const [editNutritionAvoid, setEditNutritionAvoid] = useState('');
+  const [editNutritionEat, setEditNutritionEat] = useState('');
+  const [editNutritionMeals, setEditNutritionMeals] = useState([]);
+  const [isEditingMealsModalOpen, setIsEditingMealsModalOpen] = useState(false);
+  const [savingNutritionEdit, setSavingNutritionEdit] = useState(false);
+
+  const [pendingAmountRequest, setPendingAmountRequest] = useState(null);
+  const [proposedNewAmount, setProposedNewAmount] = useState('');
+  const [amountRequestReason, setAmountRequestReason] = useState('');
+  const [isSubmittingAmountRequest, setIsSubmittingAmountRequest] = useState(false);
+  const [generatingPdfId, setGeneratingPdfId] = useState(null);
+
+
+  const [activePackageMap, setActivePackageMap] = useState(new Map());
   const [draggedItem, setDraggedItem] = useState(null);
-  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === 'true');
+  const toggleSidebar = () => {
+    const nextVal = !isCollapsed;
+    setIsCollapsed(nextVal);
+    localStorage.setItem('sidebar-collapsed', String(nextVal));
+  };
   const [patients, setPatients] = useState([]);
   const [patientsCurrentPage, setPatientsCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
   const [appointments, setAppointments] = useState([]);
   const [doctors, setDoctors] = useState([]);
+  const [noShows, setNoShows] = useState([]);
+  const [noShowForm, setNoShowForm] = useState({
+    doctorId: '',
+    type: 'date',
+    date: '',
+    startDate: '',
+    endDate: '',
+    session: 'all',
+    startTime: '',
+    endTime: '',
+    reason: ''
+  });
+  const [noShowDateWarning, setNoShowDateWarning] = useState('');
   const [patientsList, setPatientsList] = useState([]);
   const [patientsLoading, setPatientsLoading] = useState(false);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [patientsPerPage, setPatientsPerPage] = useState(25);
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const pageCursors = useRef({ 1: null });
+
+  const [patientsSubTab, setPatientsSubTab] = useState('completed'); // 'completed' | 'all'
+  const [completedWalkins, setCompletedWalkins] = useState([]);
+
+  const completedHistoryList = useMemo(() => {
+    const localToday = new Date();
+    const yyyy = localToday.getFullYear();
+    const mm = String(localToday.getMonth() + 1).padStart(2, '0');
+    const dd = String(localToday.getDate()).padStart(2, '0');
+    const todayStr = `${yyyy}-${mm}-${dd}`;
+
+    const yesterdayObj = new Date(localToday.getTime() - 24 * 60 * 60 * 1000);
+    const yyyyYest = yesterdayObj.getFullYear();
+    const mmYest = String(yesterdayObj.getMonth() + 1).padStart(2, '0');
+    const ddYest = String(yesterdayObj.getDate()).padStart(2, '0');
+    const yesterdayStr = `${yyyyYest}-${mmYest}-${ddYest}`;
+
+    const list = [];
+
+    // 1. Process completed walk-ins
+    completedWalkins.forEach(p => {
+      if (!matchBranch(p)) return;
+      const pDateStr = normalizeDateToYYYYMMDD(p.appointmentDate || p.date || p.createdAt);
+      if (pDateStr === todayStr || pDateStr === yesterdayStr) {
+        list.push({
+          id: p.id,
+          source: 'patients',
+          fullName: p.fullName,
+          phone: p.phone || 'N/A',
+          email: p.email || '',
+          date: pDateStr,
+          timeSlot: p.appointmentTime || 'N/A',
+          doctor: p.doctor || 'N/A',
+          complaint: p.complaint || p.subject || 'N/A',
+          status: p.status, // 'completed' or 'done'
+          registrationId: p.registrationId || 'N/A',
+          raw: p
+        });
+      }
+    });
+
+    // 2. Process completed appointments
+    appointments.forEach(appt => {
+      if (!matchBranch(appt)) return;
+      const statusLower = (appt.status || '').toLowerCase();
+      if (statusLower === 'completed' || statusLower === 'done') {
+        const apptDateStr = normalizeDateToYYYYMMDD(appt.dateString || appt.date || appt.createdAt);
+        if (apptDateStr === todayStr || apptDateStr === yesterdayStr) {
+          list.push({
+            id: appt.id,
+            source: 'appointments',
+            fullName: appt.patientName,
+            phone: appt.phone || appt.patientPhone || 'N/A',
+            email: appt.email || '',
+            date: apptDateStr,
+            timeSlot: appt.timeSlot || 'N/A',
+            doctor: appt.doctorName,
+            complaint: appt.subject || appt.symptoms || 'N/A',
+            status: statusLower,
+            registrationId: 'ONLINE',
+            raw: appt
+          });
+        }
+      }
+    });
+
+    // Sort chronologically (most recent first)
+    return list.sort((a, b) => {
+      if (a.date !== b.date) {
+        return b.date.localeCompare(a.date);
+      }
+      const timeA = a.raw?.createdAt?.toDate ? a.raw.createdAt.toDate().getTime() : (a.raw?.createdAt ? new Date(a.raw.createdAt).getTime() : 0);
+      const timeB = b.raw?.createdAt?.toDate ? b.raw.createdAt.toDate().getTime() : (b.raw?.createdAt ? new Date(b.raw.createdAt).getTime() : 0);
+      return timeB - timeA;
+    });
+  }, [completedWalkins, appointments, userData]);
 
   // Lightbox States
   const [lightboxIndex, setLightboxIndex] = useState(-1);
@@ -320,6 +748,52 @@ const ReceptionDashboard = () => {
   useEffect(() => {
     setPatientsCurrentPage(1);
   }, [searchQuery]);
+
+  useEffect(() => {
+    if (!showNutritionEditModal) return;
+    const h = parseFloat(editNutritionHeight) / 100;
+    const w = parseFloat(editNutritionWeight);
+    if (h > 0 && w > 0) {
+      setEditNutritionBmi((w / (h * h)).toFixed(1));
+    } else {
+      setEditNutritionBmi(0);
+    }
+  }, [editNutritionHeight, editNutritionWeight, showNutritionEditModal]);
+
+  useEffect(() => {
+    if (!showNutritionEditModal) return;
+    let avoid = [];
+    let eat = [];
+
+    if (editNutritionDisorders.sugar) {
+      avoid.push("Refined sugar, sweets, white bread, white rice, potatoes, sweet fruits (mango, sapota, banana).");
+      eat.push("Bitter gourd (Karela), fenugreek (Methi) seeds, cinnamon, jamun, raw vegetables, millets, brown rice.");
+    }
+    if (editNutritionDisorders.bp) {
+      avoid.push("High-salt foods, pickles, papad, processed cheese, bakery items, canned food, salted chips.");
+      eat.push("Coconut water, bananas, leafy green vegetables, garlic, watermelon, skimmed milk, low-sodium meals.");
+    }
+    if (editNutritionDisorders.thyroid) {
+      avoid.push("Raw cabbage, raw cauliflower, raw broccoli, raw soy nuggets, raw tofu.");
+      eat.push("Cooked vegetables, iodine-rich foods, zinc-rich foods.");
+    }
+
+    if (editNutritionDeficiencies.includes("Iron")) {
+      eat.push("Iron-rich: Palak, beetroot, pomegranate, dates, sesame seeds, lentils, green leafy vegetables.");
+    }
+    if (editNutritionDeficiencies.includes("Calcium")) {
+      eat.push("Calcium-rich: Ragi, milk, yogurt, paneer, tofu, almonds, sesame seeds.");
+    }
+    if (editNutritionDeficiencies.includes("Vitamin D")) {
+      eat.push("Vitamin D-rich: Mushrooms, egg yolks, fortified milk, cheese.");
+    }
+    if (editNutritionDeficiencies.includes("Vitamin C")) {
+      eat.push("Vitamin C-rich: Amla, oranges, lemons, sweet lime, guavas, bell peppers.");
+    }
+
+    setEditNutritionAvoid(avoid.join("\n"));
+    setEditNutritionEat(eat.join("\n"));
+  }, [editNutritionDisorders, editNutritionDeficiencies, showNutritionEditModal]);
 
   // Date/Status Filter States for Dashboard
   const getTodayString = () => {
@@ -349,66 +823,242 @@ const ReceptionDashboard = () => {
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [updatingFile, setUpdatingFile] = useState(false);
   const [editedComplaint, setEditedComplaint] = useState('');
+  const [patientFileNutritionPlans, setPatientFileNutritionPlans] = useState([]);
+  const [loadingNutritionPlans, setLoadingNutritionPlans] = useState(false);
 
-  const normalizeDateToYYYYMMDD = (dateStr) => {
-    if (!dateStr) return '';
+  // Shared Media States
+  const [mediaFolders, setMediaFolders] = useState([]);
+  const [mediaItems, setMediaItems] = useState([]);
+  const [selectedFolderWeb, setSelectedFolderWeb] = useState(null);
+  const [folderNameInput, setFolderNameInput] = useState('');
+  const [mediaTitleInput, setMediaTitleInput] = useState('');
+  const [uploadingFileWeb, setUploadingFileWeb] = useState(false);
+  const [uploadProgressWeb, setUploadProgressWeb] = useState('');
+  const [patientSharedItems, setPatientSharedItems] = useState([]);
+  const [patientPrivateFolders, setPatientPrivateFolders] = useState([]);
+  const [expandedWebFolder, setExpandedWebFolder] = useState(null);
+  const [showWebShareModal, setShowWebShareModal] = useState(false);
 
-    // If it's a Firestore timestamp
-    if (dateStr.seconds) {
-      const d = new Date(dateStr.seconds * 1000);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return `${y}-${m}-${day}`;
-    }
+  // Subscribe to media folders and items globally
+  useEffect(() => {
+    const unsubFolders = onSnapshot(collection(db, 'media_folders'), (snap) => {
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      setMediaFolders(list);
+    });
+    
+    const unsubItems = onSnapshot(collection(db, 'media_items'), (snap) => {
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      setMediaItems(list);
+    });
 
-    if (typeof dateStr !== 'string') {
-      try {
-        const d = new Date(dateStr);
-        if (!isNaN(d.getTime())) {
-          const y = d.getFullYear();
-          const m = String(d.getMonth() + 1).padStart(2, '0');
-          const day = String(d.getDate()).padStart(2, '0');
-          return `${y}-${m}-${day}`;
-        }
-      } catch (e) { }
-      return '';
-    }
+    return () => {
+      unsubFolders();
+      unsubItems();
+    };
+  }, []);
 
-    if (dateStr.includes('T')) {
-      return dateStr.split('T')[0];
+  // Subscribe to patient-specific media
+  useEffect(() => {
+    if (!selectedPatientFile || !selectedPatientFile.phone) {
+      setPatientSharedItems([]);
+      setPatientPrivateFolders([]);
+      return;
     }
-    if (dateStr.includes('/')) {
-      const parts = dateStr.split('/');
-      if (parts.length === 3) {
-        if (parts[2].length === 4) {
-          // DD/MM/YYYY -> YYYY-MM-DD
-          return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-        }
-      }
-    }
-    if (dateStr.includes('-')) {
-      const parts = dateStr.split('-');
-      if (parts.length === 3) {
-        if (parts[0].length === 4) {
-          return dateStr; // already YYYY-MM-DD
-        } else {
-          // DD-MM-YYYY -> YYYY-MM-DD
-          return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
-        }
-      }
-    }
+    const cleanPhone = selectedPatientFile.phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) return;
+
+    const qShared = query(collection(db, 'shared_media'), where('patientPhone', '==', cleanPhone));
+    const unsubShared = onSnapshot(qShared, (snap) => {
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      setPatientSharedItems(list);
+    });
+
+    const qFolders = query(collection(db, 'media_folders'), where('patientPhone', '==', cleanPhone));
+    const unsubFolders = onSnapshot(qFolders, (snap) => {
+      const list = [];
+      snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+      setPatientPrivateFolders(list);
+    });
+
+    return () => {
+      unsubShared();
+      unsubFolders();
+    };
+  }, [selectedPatientFile]);
+
+  // Shared Media Web Helper Actions
+  const handleCreatePrivateFolderWeb = async () => {
+    const name = window.prompt("Enter name for patient private folder:");
+    if (!name || !selectedPatientFile?.phone) return;
+    const cleanPhone = selectedPatientFile.phone.replace(/\D/g, '').slice(-10);
     try {
-      const d = new Date(dateStr);
-      if (!isNaN(d.getTime())) {
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        return `${y}-${m}-${day}`;
-      }
-    } catch (e) { }
-    return dateStr;
+      const folderDoc = await addDoc(collection(db, 'media_folders'), {
+        name: name.trim(),
+        patientPhone: cleanPhone,
+        createdAt: serverTimestamp(),
+        createdBy: 'Web Receptionist'
+      });
+      await addDoc(collection(db, 'shared_media'), {
+        patientPhone: cleanPhone,
+        type: 'folder',
+        folderId: folderDoc.id,
+        sharedAt: serverTimestamp()
+      });
+      alert('Private folder created.');
+    } catch (err) {
+      console.error(err);
+      alert('Failed to create folder.');
+    }
   };
+
+  const handleWebPatientUpload = async (e, folderId) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    setUploadingFileWeb(true);
+    setUploadProgressWeb('Uploading media to storage...');
+    try {
+      const storagePath = `media_library/${folderId}/${Date.now()}_${file.name}`;
+      const storageRef = ref(storage, storagePath);
+      await uploadBytes(storageRef, file);
+      const downloadUrl = await getDownloadURL(storageRef);
+
+      await addDoc(collection(db, 'media_items'), {
+        folderId: folderId,
+        title: file.name,
+        type: file.type.startsWith('video/') ? 'video' : 'image',
+        url: downloadUrl,
+        storagePath: storagePath,
+        createdAt: serverTimestamp(),
+        sharedWithApp: false
+      });
+      alert('Uploaded successfully.');
+    } catch (err) {
+      console.error(err);
+      alert('Upload failed.');
+    } finally {
+      setUploadingFileWeb(false);
+      setUploadProgressWeb('');
+    }
+  };
+
+  const handleDeletePatientFolderWeb = async (folderId, isGlobalShared, folderName) => {
+    if (isGlobalShared) {
+      if (!window.confirm(`Stop sharing "${folderName}" with this patient?`)) return;
+      try {
+        const cleanPhone = selectedPatientFile.phone.replace(/\D/g, '').slice(-10);
+        const q = query(
+          collection(db, 'shared_media'),
+          where('patientPhone', '==', cleanPhone),
+          where('folderId', '==', folderId),
+          where('type', '==', 'folder')
+        );
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+          await deleteDoc(doc(db, 'shared_media', d.id));
+        }
+        alert('Folder unshared.');
+      } catch (err) {
+        console.error(err);
+      }
+    } else {
+      if (!window.confirm(`Delete "${folderName}" and all of its files from database/storage?`)) return;
+      try {
+        // delete items
+        const qItems = query(collection(db, 'media_items'), where('folderId', '==', folderId));
+        const snapItems = await getDocs(qItems);
+        for (const docSnap of snapItems.docs) {
+          await deleteDoc(doc(db, 'media_items', docSnap.id));
+        }
+        // delete shared link
+        const cleanPhone = selectedPatientFile.phone.replace(/\D/g, '').slice(-10);
+        const qShared = query(
+          collection(db, 'shared_media'),
+          where('patientPhone', '==', cleanPhone),
+          where('folderId', '==', folderId)
+        );
+        const snapShared = await getDocs(qShared);
+        for (const d of snapShared.docs) {
+          await deleteDoc(doc(db, 'shared_media', d.id));
+        }
+        await deleteDoc(doc(db, 'media_folders', folderId));
+        alert('Private folder deleted.');
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleShareGlobalMediaWeb = async (type, targetId) => {
+    if (!selectedPatientFile?.phone) return;
+    const cleanPhone = selectedPatientFile.phone.replace(/\D/g, '').slice(-10);
+    try {
+      const q = query(
+        collection(db, 'shared_media'),
+        where('patientPhone', '==', cleanPhone),
+        where(type === 'folder' ? 'folderId' : 'itemId', '==', targetId)
+      );
+      const snap = await getDocs(q);
+      if (!snap.empty) {
+        alert('Already shared.');
+        return;
+      }
+
+      await addDoc(collection(db, 'shared_media'), {
+        patientPhone: cleanPhone,
+        type: type,
+        ...(type === 'folder' ? { folderId: targetId } : { itemId: targetId }),
+        sharedAt: serverTimestamp()
+      });
+      alert('Shared successfully.');
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const handleDeletePatientItemWeb = async (item, isGlobalShared) => {
+    if (isGlobalShared) {
+      if (!window.confirm("Unshare this video from the patient?")) return;
+      try {
+        const cleanPhone = selectedPatientFile.phone.replace(/\D/g, '').slice(-10);
+        const q = query(
+          collection(db, 'shared_media'),
+          where('patientPhone', '==', cleanPhone),
+          where('itemId', '==', item.id)
+        );
+        const snap = await getDocs(q);
+        for (const d of snap.docs) {
+          await deleteDoc(doc(db, 'shared_media', d.id));
+        }
+        alert('Video unshared.');
+      } catch (err) {
+        console.error(err);
+      }
+    } else {
+      if (!window.confirm("Delete this private media file completely?")) return;
+      try {
+        await deleteDoc(doc(db, 'media_items', item.id));
+        alert('Video deleted.');
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
+
+  const handleToggleItemShareWeb = async (item) => {
+    try {
+      const nextVal = !item.sharedWithApp;
+      await updateDoc(doc(db, 'media_items', item.id), {
+        sharedWithApp: nextVal
+      });
+    } catch (err) {
+      console.error("Error toggling item share status:", err);
+    }
+  };
+
+
 
   const getMonthOptionsWeb = () => {
     const options = [];
@@ -435,13 +1085,83 @@ const ReceptionDashboard = () => {
     doctor: '',
     branch: '',
     appointmentDate: '',
-    appointmentTime: '10:00 AM'
+    appointmentTime: '10:00 AM',
+    patientId: '',
+    registrationId: ''
   });
 
   const [availableSlots, setAvailableSlots] = useState([]);
   const [fetchingSlots, setFetchingSlots] = useState(false);
   const [showBookingSuccess, setShowBookingSuccess] = useState(false);
   const [bookedPatientInfo, setBookedPatientInfo] = useState(null);
+
+
+
+  const getThirtyDaysLaterString = () => {
+    const date = new Date();
+    date.setDate(date.getDate() + 30);
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  };
+
+  // Adjust date to first available day when doctor or branch changes
+  useEffect(() => {
+    if (patientForm.doctor && patientForm.branch) {
+      const docObj = doctors.find(d => d.name === patientForm.doctor);
+      if (docObj) {
+        const checkDate = patientForm.appointmentDate ? new Date(patientForm.appointmentDate) : new Date();
+        const works = isDoctorScheduledAtBranchOnDate(docObj, patientForm.branch, checkDate);
+        if (!works) {
+          const start = new Date();
+          let foundDate = null;
+          for (let i = 0; i < 30; i++) {
+            const dObj = new Date(start.getTime() + i * 24 * 60 * 60 * 1000);
+            if (isDoctorScheduledAtBranchOnDate(docObj, patientForm.branch, dObj)) {
+              const y = dObj.getFullYear();
+              const m = String(dObj.getMonth() + 1).padStart(2, '0');
+              const d = String(dObj.getDate()).padStart(2, '0');
+              foundDate = `${y}-${m}-${d}`;
+              break;
+            }
+          }
+          if (foundDate) {
+            setPatientForm(prev => ({ ...prev, appointmentDate: foundDate, appointmentTime: '' }));
+          }
+        }
+      }
+    }
+  }, [patientForm.doctor, patientForm.branch, doctors]);
+
+  // Adjust reschedule date to first available day when rescheduleDoctor or rescheduleBranch changes
+  useEffect(() => {
+    if (rescheduleDoctor && rescheduleBranch) {
+      const docObj = doctors.find(d => d.name === rescheduleDoctor);
+      if (docObj) {
+        const checkDate = rescheduleDate ? new Date(rescheduleDate) : new Date();
+        const works = isDoctorScheduledAtBranchOnDate(docObj, rescheduleBranch, checkDate);
+        if (!works) {
+          const start = new Date();
+          let foundDate = null;
+          for (let i = 0; i < 30; i++) {
+            const dObj = new Date(start.getTime() + i * 24 * 60 * 60 * 1000);
+            if (isDoctorScheduledAtBranchOnDate(docObj, rescheduleBranch, dObj)) {
+              const y = dObj.getFullYear();
+              const m = String(dObj.getMonth() + 1).padStart(2, '0');
+              const d = String(dObj.getDate()).padStart(2, '0');
+              foundDate = `${y}-${m}-${d}`;
+              break;
+            }
+          }
+          if (foundDate) {
+            setRescheduleDate(foundDate);
+            setRescheduleTime('');
+          }
+        }
+      }
+    }
+  }, [rescheduleDoctor, rescheduleBranch, doctors]);
 
   useEffect(() => {
     const fetchAvailableSlots = async () => {
@@ -492,16 +1212,34 @@ const ReceptionDashboard = () => {
 
         const currentMinutes = today.getHours() * 60 + today.getMinutes();
 
+        // Fetch Doctor No Shows and filter by branch in memory
+        const qNoShows = query(
+          collection(db, 'doctor_no_shows'),
+          where('doctorId', '==', doctorId)
+        );
+        const snapNoShows = await getDocs(qNoShows);
+        const activeNoShows = [];
+        const normFormBranch = (patientForm.branch || '').toLowerCase().replace(/\s*branch\s*/i, '').trim();
+        snapNoShows.forEach(docSnap => {
+          const ns = docSnap.data();
+          const nsBranch = (ns.branchName || ns.branchId || '').toLowerCase().replace(/\s*branch\s*/i, '').trim();
+          if (nsBranch === normFormBranch) {
+            activeNoShows.push(ns);
+          }
+        });
+
         const generatedList = generateSlotsForSelected(patientForm.doctor, docObj, patientForm.branch, patientForm.appointmentDate);
         const slotsWithAvailability = generatedList.map(time => {
           const booked = counts[time] || 0;
           const sessionsLeft = 3 - booked;
           const isPastSlot = isSelectedDateToday && parseTimeToMinutes(time) <= currentMinutes;
+          const isNoShowBlocked = isSlotBlockedByNoShow(time, dateString, activeNoShows);
           return {
             time,
             bookedCount: booked,
             sessionsLeft: sessionsLeft > 0 ? sessionsLeft : 0,
-            isAvailable: booked < 3 && !isPastSlot
+            isAvailable: booked < 3 && !isPastSlot && !isNoShowBlocked,
+            isBlockedByNoShow: isNoShowBlocked
           };
         });
 
@@ -523,42 +1261,81 @@ const ReceptionDashboard = () => {
   const handleSearchPatient = async (e) => {
     const text = e.target.value;
     setGlobalSearchText(text);
-    if (!text || text.trim().length < 3) {
+    if (!text || text.trim().length < 1) {
       setGlobalSearchResults([]);
       return;
     }
     setIsSearchingGlobal(true);
     try {
       const results = [];
-      if (/^\d+$/.test(text)) {
-        const q1 = query(collection(db, 'patients'), where('phone', '>=', text), where('phone', '<=', text + '\uf8ff'), limit(10));
-        const snap1 = await getDocs(q1);
-        snap1.forEach(doc => results.push({ id: doc.id, ...doc.data() }));
+      const queryText = text.trim();
+      const textLower = queryText.toLowerCase();
+      const textCapitalized = queryText.charAt(0).toUpperCase() + queryText.slice(1).toLowerCase();
+      const textUpper = queryText.toUpperCase();
+
+      const promises = [];
+
+      if (/^\d+$/.test(queryText)) {
+        const q1 = query(collection(db, 'patients'), where('phone', '>=', queryText), where('phone', '<=', queryText + '\uf8ff'), limit(10));
+        const qAppt = query(collection(db, 'appointments'), where('phone', '>=', queryText), where('phone', '<=', queryText + '\uf8ff'), limit(10));
+        promises.push(getDocs(q1));
+        promises.push(getDocs(qAppt));
       } else {
-        const textLower = text.toLowerCase();
-        const textUpper = text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
-        const textAllUpper = text.toUpperCase();
+        const q1 = query(collection(db, 'patients'), where('fullName', '>=', textCapitalized), where('fullName', '<=', textCapitalized + '\uf8ff'), limit(10));
+        const qAppt1 = query(collection(db, 'appointments'), where('patientName', '>=', textCapitalized), where('patientName', '<=', textCapitalized + '\uf8ff'), limit(10));
+        promises.push(getDocs(q1));
+        promises.push(getDocs(qAppt1));
 
-        const q1 = query(collection(db, 'patients'), where('fullName', '>=', textUpper), where('fullName', '<=', textUpper + '\uf8ff'), limit(10));
-        const snap1 = await getDocs(q1);
-        snap1.forEach(doc => results.push({ id: doc.id, ...doc.data() }));
+        const q2 = query(collection(db, 'patients'), where('fullName', '>=', textLower), where('fullName', '<=', textLower + '\uf8ff'), limit(5));
+        const qAppt2 = query(collection(db, 'appointments'), where('patientName', '>=', textLower), where('patientName', '<=', textLower + '\uf8ff'), limit(5));
+        promises.push(getDocs(q2));
+        promises.push(getDocs(qAppt2));
 
-        if (results.length === 0) {
-          const q2 = query(collection(db, 'patients'), where('fullName', '>=', textLower), where('fullName', '<=', textLower + '\uf8ff'), limit(5));
-          const snap2 = await getDocs(q2);
-          snap2.forEach(doc => results.push({ id: doc.id, ...doc.data() }));
-        }
-        if (results.length === 0) {
-          const q3 = query(collection(db, 'patients'), where('fullName', '>=', textAllUpper), where('fullName', '<=', textAllUpper + '\uf8ff'), limit(5));
-          const snap3 = await getDocs(q3);
-          snap3.forEach(doc => results.push({ id: doc.id, ...doc.data() }));
-        }
+        const q3 = query(collection(db, 'patients'), where('fullName', '>=', textUpper), where('fullName', '<=', textUpper + '\uf8ff'), limit(5));
+        const qAppt3 = query(collection(db, 'appointments'), where('patientName', '>=', textUpper), where('patientName', '<=', textUpper + '\uf8ff'), limit(5));
+        promises.push(getDocs(q3));
+        promises.push(getDocs(qAppt3));
+
+        // Registration ID search (only patients collection stores registrationId)
+        const qReg = query(
+          collection(db, 'patients'),
+          where('registrationId', '>=', textUpper),
+          where('registrationId', '<=', textUpper + '\uf8ff'),
+          limit(10)
+        );
+        promises.push(getDocs(qReg));
       }
+
+      const snaps = await Promise.all(promises);
+      snaps.forEach((snap, idx) => {
+        const isAppt = /^\d+$/.test(queryText)
+          ? (idx === 1)
+          : (idx === 1 || idx === 3 || idx === 5);
+        snap.forEach(docSnap => {
+          const data = docSnap.data();
+          if (isAppt) {
+            results.push({ id: docSnap.id, source: 'appointments', fullName: data.patientName || data.fullName, ...data });
+          } else {
+            results.push({ id: docSnap.id, source: 'patients', ...data });
+          }
+        });
+      });
+
+      // Sort results to prioritize documents containing a registration ID
+      results.sort((a, b) => {
+        const aHasReg = !!(a.registrationId || a.regId);
+        const bHasReg = !!(b.registrationId || b.regId);
+        if (aHasReg && !bHasReg) return -1;
+        if (!aHasReg && bHasReg) return 1;
+        return 0;
+      });
+
       const uniqueResults = [];
       const phones = new Set();
       results.forEach(r => {
-        if (!phones.has(r.phone)) {
-          phones.add(r.phone);
+        const cleanPhone = (r.phone || '').replace(/\D/g, '').slice(-10);
+        if (cleanPhone && !phones.has(cleanPhone)) {
+          phones.add(cleanPhone);
           uniqueResults.push(r);
         }
       });
@@ -594,21 +1371,313 @@ const ReceptionDashboard = () => {
   const [customFeeAmount, setCustomFeeAmount] = useState('');
   const [onlinePaymentTab, setOnlinePaymentTab] = useState('counter'); // counter or app
   const [paymentDetails, setPaymentDetails] = useState({
-    method: 'cash', // cash, upi, split
+    method: 'cash', // cash, upi, split, app, app_split
     cashAmount: '',
-    upiAmount: ''
+    upiAmount: '',
+    splitCounterMethod: 'cash' // for app_split: what method was used at counter
   });
 
+  // Checkbox billing states
+  const [includeConsultation, setIncludeConsultation] = useState(true);
+  const [consultationFee, setConsultationFee] = useState(500);
+  const [includeMedicine, setIncludeMedicine] = useState(false);
+  const [medicineFee, setMedicineFee] = useState(0);
+  const [includeDiet, setIncludeDiet] = useState(false);
+  const [dietFee, setDietFee] = useState(0);
+  const [activeDietPlanId, setActiveDietPlanId] = useState(null);
+  const [unlockRequest, setUnlockRequest] = useState(null);
+  const [requestingUnlock, setRequestingUnlock] = useState(false);
+
   useEffect(() => {
+    let unsubUnlock;
     if (selectedBill) {
-      const amt = selectedBill.paymentAmount || selectedBill.requestedAmount || selectedBill.amountRequested || selectedBill.consultationFee || 600;
-      setCustomFeeAmount(amt);
+      const pendingPlan = nutritionPlans.find(plan => 
+        plan.paymentStatus === 'pending' && 
+        (plan.patientId === selectedBill.id || plan.patientPhone === selectedBill.phone)
+      );
+
+      const consultAmt = Number(selectedBill.paymentAmount) || Number(selectedBill.consultationFee) || 500;
+      const hasMedFee = selectedBill.medicineFeeRequested && Number(selectedBill.medicineFeeRequested) > 0;
+      const medAmt = hasMedFee ? Number(selectedBill.medicineFeeRequested) : 0;
+      const hasDietPlan = !!pendingPlan;
+      const dietAmt = hasDietPlan ? Number(pendingPlan.amount || 0) : 0;
+
+      if (hasMedFee) {
+        setIncludeConsultation(false);
+        setConsultationFee(0);
+        setIncludeMedicine(true);
+        setMedicineFee(consultAmt + medAmt);
+      } else {
+        setIncludeConsultation(true);
+        setConsultationFee(consultAmt);
+        setIncludeMedicine(false);
+        setMedicineFee(0);
+      }
+
+      setIncludeDiet(hasDietPlan);
+      setDietFee(dietAmt);
+      setActiveDietPlanId(hasDietPlan ? pendingPlan.id : null);
+
+      const initialTotal = (hasMedFee ? (consultAmt + medAmt) : consultAmt) + (hasDietPlan ? dietAmt : 0);
+      setCustomFeeAmount(String(selectedBill.approvedAmount || initialTotal));
+
       setOnlinePaymentTab('counter');
+      // Default method: for appointments (online bookings), default to "send to app"
+      const defaultMethod = selectedBill.source === 'appointments' ? 'app' : 'cash';
+      setPaymentDetails({ method: defaultMethod, cashAmount: '', upiAmount: '', splitCounterMethod: 'cash' });
+
+      // Realtime listener for checkout unlock requests
+      const qUnlock = query(
+        collection(db, 'checkout_unlock_requests'),
+        where('billId', '==', selectedBill.id)
+      );
+      unsubUnlock = onSnapshot(qUnlock, (snap) => {
+        if (!snap.empty) {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          list.sort((a, b) => {
+            const tA = a.createdAt?.toDate?.() || new Date(a.createdAt || 0);
+            const tB = b.createdAt?.toDate?.() || new Date(b.createdAt || 0);
+            return tB - tA;
+          });
+          setUnlockRequest(list[0]);
+        } else {
+          setUnlockRequest(null);
+        }
+      });
+
+      // Realtime listener for amount change requests
+      const qAmt = query(
+        collection(db, 'hr_amount_requests'),
+        where('targetId', '==', selectedBill.id),
+        where('status', '==', 'pending')
+      );
+      const unsubAmt = onSnapshot(qAmt, (snap) => {
+        if (!snap.empty) {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          setPendingAmountRequest(list[0]);
+        } else {
+          setPendingAmountRequest(null);
+        }
+      });
+
+      return () => {
+        if (unsubUnlock) unsubUnlock();
+        if (unsubAmt) unsubAmt();
+      };
     } else {
+      setIncludeConsultation(true);
+      setConsultationFee(500);
+      setIncludeMedicine(false);
+      setMedicineFee(0);
+      setIncludeDiet(false);
+      setDietFee(0);
+      setActiveDietPlanId(null);
       setCustomFeeAmount('');
       setOnlinePaymentTab('counter');
+      setPaymentDetails({ method: 'cash', cashAmount: '', upiAmount: '', splitCounterMethod: 'cash' });
+      setUnlockRequest(null);
+      setPendingAmountRequest(null);
     }
-  }, [selectedBill]);
+  }, [selectedBill, nutritionPlans]);
+
+  useEffect(() => {
+    let unsubAmtRequestNutri;
+    if (selectedNutritionPayPlan) {
+      const qAmt = query(
+        collection(db, 'hr_amount_requests'),
+        where('targetId', '==', selectedNutritionPayPlan.id),
+        where('status', '==', 'pending')
+      );
+      unsubAmtRequestNutri = onSnapshot(qAmt, (snap) => {
+        if (!snap.empty) {
+          const list = [];
+          snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+          setPendingAmountRequest(list[0]);
+        } else {
+          setPendingAmountRequest(null);
+        }
+      });
+    } else {
+      if (!selectedBill) {
+        setPendingAmountRequest(null);
+      }
+    }
+    return () => {
+      if (unsubAmtRequestNutri) unsubAmtRequestNutri();
+    };
+  }, [selectedNutritionPayPlan, selectedBill]);
+
+
+  // Pay Modal Patient File States
+  const [payHistory, setPayHistory] = useState([]);
+  const [payNutritionPlans, setPayNutritionPlans] = useState([]);
+  const [loadingPayFile, setLoadingPayFile] = useState(false);
+  const [payComplaint, setPayComplaint] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [payPrescriptionUrls, setPayPrescriptionUrls] = useState([]);
+  const [uploadingPayPrescription, setUploadingPayPrescription] = useState(false);
+  const [payPatientDoc, setPayPatientDoc] = useState(null);
+
+  useEffect(() => {
+    if (showPayModal && selectedBill) {
+      const fetchPayFileDetails = async () => {
+        setLoadingPayFile(true);
+        try {
+          const coll = selectedBill.source === 'appointments' ? 'appointments' : 'patients';
+          const docRef = doc(db, coll, selectedBill.id);
+          const docSnap = await getDoc(docRef);
+          
+          let patientData = null;
+          if (docSnap.exists()) {
+            patientData = { id: docSnap.id, ...docSnap.data() };
+            setPayPatientDoc(patientData);
+            setPayComplaint(patientData.complaint || patientData.subject || '');
+            setPayNotes(patientData.receptionNotes || patientData.notes || '');
+            setPayPrescriptionUrls(patientData.prescriptionUrls || (patientData.prescriptionUrl ? [patientData.prescriptionUrl] : []));
+          } else {
+            setPayPatientDoc(selectedBill);
+            setPayComplaint(selectedBill.complaint || selectedBill.subject || '');
+            setPayNotes(selectedBill.receptionNotes || selectedBill.notes || '');
+            setPayPrescriptionUrls(selectedBill.prescriptionUrls || (selectedBill.prescriptionUrl ? [selectedBill.prescriptionUrl] : []));
+          }
+
+          const phone = patientData?.phone || selectedBill.phone;
+          if (phone && phone !== 'N/A') {
+            // Fetch history
+            const visitsQuery = query(
+              collection(db, selectedBill.source === 'appointments' ? 'appointments' : 'patients'),
+              where('phone', '==', phone)
+            );
+            const visitSnap = await getDocs(visitsQuery);
+            const history = [];
+            visitSnap.forEach(d => {
+              const data = d.data();
+              if (data.status === 'completed' || data.status === 'done') {
+                history.push({ id: d.id, ...data });
+              }
+            });
+            setPayHistory(history);
+
+            // Fetch nutrition plans
+            const nutriQuery = query(
+              collection(db, 'nutrition_plans'),
+              where('patientPhone', '==', phone)
+            );
+            const nutriSnap = await getDocs(nutriQuery);
+            const plans = [];
+            nutriSnap.forEach(d => plans.push({ id: d.id, ...d.data() }));
+            setPayNutritionPlans(plans);
+          }
+        } catch (err) {
+          console.error("Error fetching pay file details:", err);
+        } finally {
+          setLoadingPayFile(false);
+        }
+      };
+      fetchPayFileDetails();
+    } else {
+      setPayPatientDoc(null);
+      setPayHistory([]);
+      setPayNutritionPlans([]);
+      setPayComplaint('');
+      setPayNotes('');
+      setPayPrescriptionUrls([]);
+    }
+  }, [showPayModal, selectedBill]);
+
+  const handleUploadPayPrescription = async (e) => {
+    const file = e.target.files[0];
+    if (!file || !selectedBill) return;
+
+    setUploadingPayPrescription(true);
+    try {
+      const storageRef = ref(storage, `prescriptions/${selectedBill.id}_${Date.now()}.jpg`);
+      const snapshot = await uploadBytes(storageRef, file);
+      const downloadUrl = await getDownloadURL(snapshot.ref);
+
+      const currentUrls = payPrescriptionUrls;
+      const newUrls = [...currentUrls, downloadUrl];
+
+      const coll = selectedBill.source === 'appointments' ? 'appointments' : 'patients';
+      const docRef = doc(db, coll, selectedBill.id);
+
+      await updateDoc(docRef, {
+        prescriptionUrls: newUrls,
+        prescriptionUrl: newUrls.length > 0 ? newUrls[0] : null,
+        updatedAt: serverTimestamp()
+      });
+
+      setPayPrescriptionUrls(newUrls);
+
+      alert('Prescription photo uploaded successfully.');
+    } catch (err) {
+      console.error("Error uploading prescription in pay modal:", err);
+      alert('Failed to upload prescription.');
+    } finally {
+      setUploadingPayPrescription(false);
+    }
+  };
+
+  const handleRemovePayPrescription = async (indexToRemove) => {
+    if (!window.confirm("Are you sure you want to remove this prescription photo?")) return;
+    if (!selectedBill) return;
+
+    setUploadingPayPrescription(true);
+    try {
+      const currentUrls = payPrescriptionUrls;
+      const newUrls = currentUrls.filter((_, idx) => idx !== indexToRemove);
+
+      const coll = selectedBill.source === 'appointments' ? 'appointments' : 'patients';
+      const docRef = doc(db, coll, selectedBill.id);
+
+      await updateDoc(docRef, {
+        prescriptionUrls: newUrls,
+        prescriptionUrl: newUrls.length > 0 ? newUrls[0] : null,
+        updatedAt: serverTimestamp()
+      });
+
+      setPayPrescriptionUrls(newUrls);
+    } catch (err) {
+      console.error("Error removing prescription photo in pay modal:", err);
+      alert('Failed to remove prescription photo.');
+    } finally {
+      setUploadingPayPrescription(false);
+    }
+  };
+
+  const handleUpdatePayNotes = async () => {
+    if (!selectedBill) return;
+    setUploadingPayPrescription(true);
+    try {
+      const coll = selectedBill.source === 'appointments' ? 'appointments' : 'patients';
+      const docRef = doc(db, coll, selectedBill.id);
+
+      await updateDoc(docRef, {
+        receptionNotes: payNotes,
+        notes: payNotes,
+        updatedAt: serverTimestamp()
+      });
+
+      alert('Notes updated successfully.');
+    } catch (err) {
+      console.error("Error updating notes in pay modal:", err);
+      alert('Failed to update notes.');
+    } finally {
+      setUploadingPayPrescription(false);
+    }
+  };
+
+  // Reactive Effect to update customFeeAmount automatically
+  useEffect(() => {
+    if (selectedBill) {
+      const total = (includeConsultation ? Number(consultationFee || 0) : 0) +
+                    (includeMedicine ? Number(medicineFee || 0) : 0) +
+                    (includeDiet ? Number(dietFee || 0) : 0);
+      setCustomFeeAmount(String(total));
+    }
+  }, [includeConsultation, consultationFee, includeMedicine, medicineFee, includeDiet, dietFee, selectedBill]);
   const [razorpayQrCode, setRazorpayQrCode] = useState(null);
   const [loadingQr, setLoadingQr] = useState(false);
   const [processingRzp, setProcessingRzp] = useState(false);
@@ -624,6 +1693,7 @@ const ReceptionDashboard = () => {
 
   useEffect(() => {
     fetchData();
+    cleanupExpiredDietPDFs();
     return () => {
       cleanActiveListeners();
       if (pollingRef.current) {
@@ -679,18 +1749,26 @@ const ReceptionDashboard = () => {
     const dd = String(localToday.getDate()).padStart(2, '0');
     const todayStrDDMMYYYY = `${dd}/${mm}/${yyyy}`;
 
-    let targetDateDDMMYYYY = todayStrDDMMYYYY;
+    const yesterdayObj = new Date(localToday.getTime() - 24 * 60 * 60 * 1000);
+    const yyyyYest = yesterdayObj.getFullYear();
+    const mmYest = String(yesterdayObj.getMonth() + 1).padStart(2, '0');
+    const ddYest = String(yesterdayObj.getDate()).padStart(2, '0');
+    const yesterdayStrDDMMYYYY = `${ddYest}/${mmYest}/${yyyyYest}`;
 
-    if (dateFilter === 'tomorrow') {
+    let datesToQuery = [];
+
+    if (dateFilter === 'today') {
+      datesToQuery = [todayStrDDMMYYYY, yesterdayStrDDMMYYYY];
+    } else if (dateFilter === 'tomorrow') {
       const tomObj = new Date(localToday.getTime() + 24 * 60 * 60 * 1000);
       const tomYYYY = tomObj.getFullYear();
       const tomMM = String(tomObj.getMonth() + 1).padStart(2, '0');
       const tomDD = String(tomObj.getDate()).padStart(2, '0');
-      targetDateDDMMYYYY = `${tomDD}/${tomMM}/${tomYYYY}`;
+      datesToQuery = [`${tomDD}/${tomMM}/${tomYYYY}`];
     } else if (dateFilter === 'custom' && customDate) {
       const parts = customDate.split('-');
       if (parts.length === 3) {
-        targetDateDDMMYYYY = `${parts[2]}/${parts[1]}/${parts[0]}`;
+        datesToQuery = [`${parts[2]}/${parts[1]}/${parts[0]}`];
       }
     }
 
@@ -735,12 +1813,12 @@ const ReceptionDashboard = () => {
         qDate = query(
           collection(db, 'patients'),
           where('branchId', 'in', branchNames),
-          where('appointmentDate', '==', targetDateDDMMYYYY)
+          where('appointmentDate', 'in', datesToQuery)
         );
       } else {
         qDate = query(
           collection(db, 'patients'),
-          where('appointmentDate', '==', targetDateDDMMYYYY)
+          where('appointmentDate', 'in', datesToQuery)
         );
       }
       unsubDate = onSnapshot(qDate, (snapshot) => {
@@ -795,6 +1873,8 @@ const ReceptionDashboard = () => {
         let rawMatches = [];
 
         const branchNames = getBranchNamesList(userData.branchId, userData.branchName);
+        const appointmentsRef = collection(db, 'appointments');
+
         if (isRegId) {
           q = query(patientsRef, where('registrationId', '==', debouncedSearch.trim()));
           const snapshot = await getDocs(q);
@@ -802,8 +1882,10 @@ const ReceptionDashboard = () => {
         } else if (isPhone) {
           const cleanPhone = qLower.slice(-10);
           q = query(patientsRef, where('phone', '==', cleanPhone));
-          const snapshot = await getDocs(q);
-          snapshot.forEach(docSnap => rawMatches.push({ id: docSnap.id, ...docSnap.data() }));
+          const qAppt = query(appointmentsRef, where('phone', '==', cleanPhone));
+          const [snapshot, snapAppt] = await Promise.all([getDocs(q), getDocs(qAppt)]);
+          snapshot.forEach(docSnap => rawMatches.push({ id: docSnap.id, source: 'patients', ...docSnap.data() }));
+          snapAppt.forEach(docSnap => rawMatches.push({ id: docSnap.id, source: 'appointments', fullName: docSnap.data().patientName, ...docSnap.data() }));
         } else {
           const searchName = debouncedSearch.trim();
           const searchNameCap = searchName.charAt(0).toUpperCase() + searchName.slice(1);
@@ -821,19 +1903,33 @@ const ReceptionDashboard = () => {
             where('fullName', '<=', searchNameLower + '\uf8ff'),
             limit(50)
           );
+          const qAppt1 = query(
+            appointmentsRef,
+            where('patientName', '>=', searchNameCap),
+            where('patientName', '<=', searchNameCap + '\uf8ff'),
+            limit(50)
+          );
+          const qAppt2 = query(
+            appointmentsRef,
+            where('patientName', '>=', searchNameLower),
+            where('patientName', '<=', searchNameLower + '\uf8ff'),
+            limit(50)
+          );
 
-          const [snap1, snap2] = await Promise.all([getDocs(q1), getDocs(q2)]);
+          const [snap1, snap2, snapAppt1, snapAppt2] = await Promise.all([getDocs(q1), getDocs(q2), getDocs(qAppt1), getDocs(qAppt2)]);
           const seen = new Set();
 
-          snap1.forEach(docSnap => {
-            seen.add(docSnap.id);
-            rawMatches.push({ id: docSnap.id, ...docSnap.data() });
-          });
-          snap2.forEach(docSnap => {
+          const addDoc = (docSnap, source, nameField) => {
             if (!seen.has(docSnap.id)) {
-              rawMatches.push({ id: docSnap.id, ...docSnap.data() });
+              seen.add(docSnap.id);
+              rawMatches.push({ id: docSnap.id, source, fullName: docSnap.data()[nameField] || docSnap.data().fullName, ...docSnap.data() });
             }
-          });
+          };
+
+          snap1.forEach(d => addDoc(d, 'patients', 'fullName'));
+          snap2.forEach(d => addDoc(d, 'patients', 'fullName'));
+          snapAppt1.forEach(d => addDoc(d, 'appointments', 'patientName'));
+          snapAppt2.forEach(d => addDoc(d, 'appointments', 'patientName'));
         }
 
         // Filter by branch match client-side if restricted
@@ -1064,13 +2160,54 @@ const ReceptionDashboard = () => {
     }
   };
 
+  const fetchPatientFileNutritionPlans = async (phone) => {
+    if (!phone) return;
+    setLoadingNutritionPlans(true);
+    try {
+      const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+      const q = query(
+        collection(db, 'nutrition_plans'),
+        where('patientPhone', '==', phone)
+      );
+      const snap = await getDocs(q);
+      const plans = snap.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() }));
+
+      if (cleanPhone && cleanPhone !== phone) {
+        const qClean = query(
+          collection(db, 'nutrition_plans'),
+          where('patientPhone', '==', cleanPhone)
+        );
+        const snapClean = await getDocs(qClean);
+        snapClean.forEach(docSnap => {
+          if (!plans.some(p => p.id === docSnap.id)) {
+            plans.push({ id: docSnap.id, ...docSnap.data() });
+          }
+        });
+      }
+
+      plans.sort((a, b) => {
+        const ta = a.createdAt?.toDate ? a.createdAt.toDate() : (a.createdAt ? new Date(a.createdAt) : 0);
+        const tb = b.createdAt?.toDate ? b.createdAt.toDate() : (b.createdAt ? new Date(b.createdAt) : 0);
+        return tb - ta;
+      });
+
+      setPatientFileNutritionPlans(plans);
+    } catch (err) {
+      console.error("Error fetching patient file nutrition plans:", err);
+    } finally {
+      setLoadingNutritionPlans(false);
+    }
+  };
+
   const openPatientFile = (item) => {
     setSelectedPatientFile(item);
     setEditedComplaint(item.complaint || item.subject || '');
     setShowPatientFileModal(true);
     setPatientFileHistory([]);
+    setPatientFileNutritionPlans([]);
     if (item.phone && item.phone !== 'N/A') {
       fetchPatientFileHistory(item.phone, item.id);
+      fetchPatientFileNutritionPlans(item.phone);
     }
   };
 
@@ -1127,6 +2264,54 @@ const ReceptionDashboard = () => {
       }
 
       await updateDoc(docRef, updateData);
+
+      // Create patient notification for status changes (e.g. confirmed/cancelled)
+      if (selectedPatientFile.source === 'appointments') {
+        const appt = selectedPatientFile.raw;
+        if (appt && appt.patientId && appt.patientId !== 'WALKIN_USER') {
+          let title = '';
+          let body = '';
+          let type = '';
+
+          const formatDateStr = (dateString) => {
+            try {
+              const parts = dateString.split('-');
+              if (parts.length === 3) {
+                const dateObj = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+                return dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(/ /g, '-');
+              }
+            } catch (e) {}
+            return dateString;
+          };
+          const formattedDate = formatDateStr(appt.dateString || appt.date || '');
+
+          if (newStatus === 'cancelled') {
+            title = '❌ Appointment Cancelled';
+            body = `Your appointment with Dr. ${appt.doctorName || 'Doctor'} on ${formattedDate} at ${appt.timeSlot || ''} has been cancelled.`;
+            type = 'booking_cancelled';
+          } else if (newStatus === 'confirmed' || newStatus === 'booked') {
+            title = '🎉 Appointment Confirmed';
+            body = `Your appointment with Dr. ${appt.doctorName || 'Doctor'} on ${formattedDate} at ${appt.timeSlot || ''} has been confirmed.`;
+            type = 'booking_confirmed';
+          }
+
+          if (title && body) {
+            try {
+              await addDoc(collection(db, 'notifications'), {
+                userId: appt.patientId,
+                title: title,
+                body: body,
+                type: type,
+                isRead: false,
+                appointmentId: selectedPatientFile.id,
+                createdAt: serverTimestamp()
+              });
+            } catch (notifErr) {
+              console.error("Error creating in-app notification on status change:", notifErr);
+            }
+          }
+        }
+      }
 
       // Update selectedPatientFile local state
       setSelectedPatientFile(prev => ({
@@ -1267,6 +2452,50 @@ const ReceptionDashboard = () => {
       snapDocs.forEach(doc => docsList.push({ id: doc.id, ...doc.data() }));
       setDoctors(docsList);
 
+      // Realtime listener for Package Members
+      const qPkg = collection(db, 'package_members');
+      const unsubPkg = onSnapshot(qPkg, (snapshot) => {
+        const pkgMap = new Map();
+        const today = new Date().toISOString().split('T')[0];
+        snapshot.forEach(docSnap => {
+          const data = docSnap.data();
+          let isActive = false;
+          if (data.startDate && data.endDate) {
+            if (today >= data.startDate && today <= data.endDate) {
+              isActive = true;
+            }
+          } else if (data.status === 'active') {
+            isActive = true;
+          }
+          if (isActive) {
+            const m = (data.patientMobile || '').replace(/\D/g, '').slice(-10);
+            if (m) {
+              pkgMap.set(m, docSnap.id);
+            }
+          }
+        });
+        setActivePackageMap(pkgMap);
+      }, (error) => {
+        console.error("Error listening to package members on web reception:", error);
+      });
+      activeListenersRef.current.push(unsubPkg);
+
+      // Realtime listener for Doctor No Shows
+      let noShowsQuery = collection(db, 'doctor_no_shows');
+      if (isRestricted) {
+        noShowsQuery = query(collection(db, 'doctor_no_shows'), where('branchId', 'in', branchNames));
+      }
+      const unsubNoShows = onSnapshot(noShowsQuery, (snapshot) => {
+        const list = [];
+        snapshot.forEach(d => {
+          list.push({ id: d.id, ...d.data() });
+        });
+        setNoShows(list);
+      }, (error) => {
+        console.error("Error listening to doctor no shows on web reception:", error);
+      });
+      activeListenersRef.current.push(unsubNoShows);
+
       // Realtime listener for Medicine Requests
       const unsubMed = onSnapshot(medicineRequestsQuery, (snapshot) => {
         const reqs = [];
@@ -1284,8 +2513,77 @@ const ReceptionDashboard = () => {
           bls.push({ id: d.id, ...item });
         });
         setBills(bls);
+
+        if (selectedBill) {
+          const updated = bls.find(b => b.id === selectedBill.id);
+          if (updated) {
+            setSelectedBill(prev => ({ ...prev, ...updated }));
+          }
+        }
       });
       activeListenersRef.current.push(unsubBills);
+
+      // Realtime listener for completed walk-ins of today and yesterday
+      const localToday = new Date();
+      const yyyy = localToday.getFullYear();
+      const mm = String(localToday.getMonth() + 1).padStart(2, '0');
+      const dd = String(localToday.getDate()).padStart(2, '0');
+      const todayStrDDMMYYYY = `${dd}/${mm}/${yyyy}`;
+
+      const yesterdayObj = new Date(localToday.getTime() - 24 * 60 * 60 * 1000);
+      const yyyyYest = yesterdayObj.getFullYear();
+      const mmYest = String(yesterdayObj.getMonth() + 1).padStart(2, '0');
+      const ddYest = String(yesterdayObj.getDate()).padStart(2, '0');
+      const yesterdayStrDDMMYYYY = `${ddYest}/${mmYest}/${yyyyYest}`;
+      const datesToQuery = [todayStrDDMMYYYY, yesterdayStrDDMMYYYY];
+
+      let completedWalkinsQuery = collection(db, 'patients');
+      if (isRestricted) {
+        completedWalkinsQuery = query(
+          collection(db, 'patients'),
+          where('branchId', 'in', branchNames),
+          where('appointmentDate', 'in', datesToQuery)
+        );
+      } else {
+        completedWalkinsQuery = query(
+          collection(db, 'patients'),
+          where('appointmentDate', 'in', datesToQuery)
+        );
+      }
+
+      const unsubCompletedWalkins = onSnapshot(completedWalkinsQuery, (snapshot) => {
+        const list = [];
+        snapshot.forEach(docSnap => {
+          const data = docSnap.data();
+          const status = (data.status || '').toLowerCase();
+          if (status === 'completed' || status === 'done') {
+            list.push({ id: docSnap.id, ...data });
+          }
+        });
+        setCompletedWalkins(list);
+      });
+      activeListenersRef.current.push(unsubCompletedWalkins);
+
+      // Realtime listener for Nutrition Billing
+      let nutritionQuery = collection(db, 'nutrition_plans');
+      if (isRestricted) {
+        nutritionQuery = query(collection(db, 'nutrition_plans'), where('branchId', 'in', branchNames));
+      }
+      const unsubNutrition = onSnapshot(nutritionQuery, (snapshot) => {
+        const plans = [];
+        snapshot.forEach(d => {
+          plans.push({ id: d.id, ...d.data() });
+        });
+        setNutritionPlans(plans);
+
+        if (selectedNutritionPayPlan) {
+          const updated = plans.find(p => p.id === selectedNutritionPayPlan.id);
+          if (updated) {
+            setSelectedNutritionPayPlan(prev => ({ ...prev, ...updated }));
+          }
+        }
+      });
+      activeListenersRef.current.push(unsubNutrition);
 
       // Realtime listener for Transactions (Revenue Tracking)
       let transactionsQuery = collection(db, 'transactions');
@@ -1349,6 +2647,70 @@ const ReceptionDashboard = () => {
     window.open(url, '_blank');
   };
 
+  const handleMoveQueue = async (item, direction, unifiedList) => {
+    const activePatients = unifiedList.filter(p =>
+      p.doctor === item.doctor &&
+      normalizeBranch(p.raw?.branchId || p.raw?.branchName) === normalizeBranch(item.raw?.branchId || item.raw?.branchName) &&
+      (p.status === 'waiting' || p.status === 'booked' || p.status === 'in-consultation' || p.status === 'pending')
+    );
+
+    activePatients.sort((x, y) => {
+      const qX = typeof x.raw?.queueOrder === 'number' ? x.raw.queueOrder : Infinity;
+      const qY = typeof y.raw?.queueOrder === 'number' ? y.raw.queueOrder : Infinity;
+      if (qX !== qY) return qX - qY;
+
+      const tX = parseTimeStr(x.timeSlot);
+      const tY = parseTimeStr(y.timeSlot);
+      if (tX !== tY) return tX - tY;
+
+      const timeX = x.raw?.createdAt?.toDate ? x.raw.createdAt.toDate().getTime() : (x.raw?.createdAt ? new Date(x.raw.createdAt).getTime() : 0);
+      const timeY = y.raw?.createdAt?.toDate ? y.raw.createdAt.toDate().getTime() : (y.raw?.createdAt ? new Date(y.raw.createdAt).getTime() : 0);
+      return timeX - timeY;
+    });
+
+    const currentIndex = activePatients.findIndex(p => p.id === item.id);
+    if (currentIndex === -1) return;
+
+    let targetIndex = currentIndex;
+    if (direction === 'up') {
+      targetIndex = currentIndex - 1;
+    } else if (direction === 'down') {
+      targetIndex = currentIndex + 1;
+    }
+
+    if (targetIndex < 0 || targetIndex >= activePatients.length) return;
+
+    try {
+      const updatedPatients = [...activePatients];
+      const [removed] = updatedPatients.splice(currentIndex, 1);
+      updatedPatients.splice(targetIndex, 0, removed);
+
+      const batchUpdates = updatedPatients.map((p, idx) => {
+        const ref = doc(db, p.source === 'appointments' ? 'appointments' : 'patients', p.id);
+        return updateDoc(ref, { queueOrder: idx });
+      });
+
+      await Promise.all(batchUpdates);
+    } catch (err) {
+      console.error("Error moving queue item: ", err);
+    }
+  };
+
+  const handleDeleteAppointment = async (item) => {
+    if (!item) return;
+    const name = item.name || item.patientName || 'this patient';
+    if (window.confirm(`Are you sure you want to permanently delete ${name}'s appointment and remove them from the queue?`)) {
+      try {
+        const collectionName = item.source === 'appointments' ? 'appointments' : 'patients';
+        await deleteDoc(doc(db, collectionName, item.id));
+        alert('Appointment deleted successfully.');
+      } catch (error) {
+        console.error("Error deleting appointment: ", error);
+        alert("Failed to delete appointment: " + error.message);
+      }
+    }
+  };
+
   const handleOpenReschedule = (item) => {
     setRescheduleItem(item);
     setRescheduleDate(item.date || '');
@@ -1368,6 +2730,43 @@ const ReceptionDashboard = () => {
       alert('Please fill out all fields.');
       return;
     }
+
+    if (rescheduleDoctor && rescheduleBranch && rescheduleDate) {
+      const docObj = doctors.find(d => d.name === rescheduleDoctor);
+      if (docObj) {
+        const checkDate = new Date(rescheduleDate);
+        if (!isDoctorScheduledAtBranchOnDate(docObj, rescheduleBranch, checkDate)) {
+          alert(`Dr. ${rescheduleDoctor} is not scheduled to work at ${rescheduleBranch} on ${checkDate.toLocaleDateString('en-US', { weekday: 'long' })}s.`);
+          return;
+        }
+
+        // Fetch Doctor No Shows and validate if slot is blocked
+        try {
+          const qNoShows = query(
+            collection(db, 'doctor_no_shows'),
+            where('doctorId', '==', docObj.id)
+          );
+          const snapNoShows = await getDocs(qNoShows);
+          const activeNoShows = [];
+          const normFormBranch = rescheduleBranch.toLowerCase().replace(/\s*branch\s*/i, '').trim();
+          snapNoShows.forEach(docSnap => {
+            const ns = docSnap.data();
+            const nsBranch = (ns.branchName || ns.branchId || '').toLowerCase().replace(/\s*branch\s*/i, '').trim();
+            if (nsBranch === normFormBranch) {
+              activeNoShows.push(ns);
+            }
+          });
+
+          if (isSlotBlockedByNoShow(rescheduleTime, rescheduleDate, activeNoShows)) {
+            alert(`Cannot reschedule: Dr. ${rescheduleDoctor} is marked as NO SHOW (unavailable) at ${rescheduleBranch} for this time period.`);
+            return;
+          }
+        } catch (err) {
+          console.error("Error checking no show during reschedule:", err);
+        }
+      }
+    }
+
     setRescheduling(true);
     try {
       const coll = rescheduleItem.source === 'appointments' ? 'appointments' : 'patients';
@@ -1432,6 +2831,31 @@ const ReceptionDashboard = () => {
     }
 
     try {
+      // Check if slot falls in a Doctor No Show block
+      const docObj = doctors.find(d => d.name === patientForm.doctor);
+      const docIdForNoShow = docObj?.id || patientForm.doctor;
+      const dateStringForNoShow = patientForm.appointmentDate || new Date().toISOString().split('T')[0];
+      const timeSlot = patientForm.appointmentTime || '10:00 AM';
+
+      const qNoShows = query(
+        collection(db, 'doctor_no_shows'),
+        where('doctorId', '==', docIdForNoShow)
+      );
+      const snapNoShows = await getDocs(qNoShows);
+      const activeNoShows = [];
+      const normFormBranch = (patientForm.branch || userData?.branchId || 'KPHB').toLowerCase().replace(/\s*branch\s*/i, '').trim();
+      snapNoShows.forEach(docSnap => {
+        const ns = docSnap.data();
+        const nsBranch = (ns.branchName || ns.branchId || '').toLowerCase().replace(/\s*branch\s*/i, '').trim();
+        if (nsBranch === normFormBranch) {
+          activeNoShows.push(ns);
+        }
+      });
+
+      if (isSlotBlockedByNoShow(timeSlot, dateStringForNoShow, activeNoShows)) {
+        alert(`Cannot book: Dr. ${patientForm.doctor} is marked as NO SHOW (unavailable) for this time period.`);
+        return;
+      }
       // Helper to format YYYY-MM-DD HTML input date to mobile app DD/MM/YYYY
       const formatToAppDate = (htmlDateStr) => {
         if (!htmlDateStr) {
@@ -1451,7 +2875,7 @@ const ReceptionDashboard = () => {
 
       const cleanPhone = patientForm.phone.replace(/\D/g, '').slice(-10);
       const branchForId = patientForm.branch || userData?.branchId || 'KPHB';
-      const regId = await generateRegistrationId(branchForId);
+      const regId = patientForm.registrationId || await generateRegistrationId(branchForId);
 
       // Find the doctor object to get doctorId, specialty, image
       const selectedDocObj = doctors.find(d => d.name === patientForm.doctor);
@@ -1491,7 +2915,7 @@ const ReceptionDashboard = () => {
       });
 
       // 2. Create appointment record
-      await addDoc(collection(db, 'appointments'), {
+      const apptDocRef = await addDoc(collection(db, 'appointments'), {
         patientId: pDoc.id,
         patientName: patientForm.fullName,
         phone: cleanPhone,
@@ -1520,6 +2944,11 @@ const ReceptionDashboard = () => {
         modeOfConsultation: patientForm.modeOfConsultation || 'In-Clinic'
       });
 
+      // 3. Link appointmentId back to patients document
+      await updateDoc(doc(db, 'patients', pDoc.id), {
+        appointmentId: apptDocRef.id
+      });
+
       setBookedPatientInfo({
         name: patientForm.fullName,
         doctor: patientForm.doctor,
@@ -1537,7 +2966,9 @@ const ReceptionDashboard = () => {
         doctor: '',
         branch: userData?.branchId || '',
         appointmentDate: '',
-        appointmentTime: '10:00 AM'
+        appointmentTime: '10:00 AM',
+        patientId: '',
+        registrationId: ''
       });
       fetchData();
     } catch (err) {
@@ -1570,8 +3001,11 @@ const ReceptionDashboard = () => {
         createdAt: serverTimestamp(),
         subject: appt.subject || appt.symptoms || 'Walk-in Consultation',
         branchId: appt.branchId || userData?.branchId || 'KPHB',
-        branchName: appt.branchName || userData?.branchName || `${userData?.branchId || 'KPHB'} Branch`,
-        modeOfConsultation: appt.modeOfConsultation || 'In-Clinic'
+        branchName: appt.branchName || userData?.branchName || `${appt.branchId || userData?.branchId || 'KPHB'} Branch`,
+        modeOfConsultation: appt.modeOfConsultation || 'In-Clinic',
+        source: 'appointments',
+        appointmentId: appt.id, // Store linkage to the original appointment document
+        _type: 'online'
       });
 
       await updateDoc(doc(db, 'appointments', appt.id), {
@@ -1639,6 +3073,12 @@ const ReceptionDashboard = () => {
           isRead: false,
           createdAt: serverTimestamp()
         });
+        sendPushNotification(
+          selectedRequest.patientId,
+          '📋 Medicine Form Ready',
+          'Your medicine form has been prepared. Open your appointments to download.',
+          'medicine_form'
+        );
       }
 
       alert('Medicine form sent to patient successfully!');
@@ -1656,10 +3096,10 @@ const ReceptionDashboard = () => {
     const medRows = editorData.medicines
       .map(m => `
         <tr>
-          <td style="padding: 6px 12px; border-bottom: 1px solid #f0f0f0; font-size: 13px; font-weight: bold; color: #111;">
+          <td style="padding: 10px 14px; border-bottom: 1px solid #f1f5f9; font-size: 13px; font-weight: bold; color: #1e293b;">
             ${m.name}
           </td>
-          <td style="padding: 6px 12px; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #444;">
+          <td style="padding: 10px 14px; border-bottom: 1px solid #f1f5f9; font-size: 13px; color: #475569;">
             --- ${m.timing}
           </td>
         </tr>`)
@@ -1668,91 +3108,164 @@ const ReceptionDashboard = () => {
     const genderTitle = editorData.gender || 'Mr.';
     const heShe = (genderTitle === 'Mrs.' || genderTitle === 'Ms.') ? 'SHE' : 'HE';
 
+    const logoUrl = logo.startsWith('data:') ? logo : (window.location.origin + logo);
+    const branchNameRaw = (userData?.branchName || 'Chandnagar').toUpperCase();
+    const displayBranch = branchNameRaw.includes('HYD') ? branchNameRaw : `${branchNameRaw}, HYD, TS`;
+
     const htmlContent = `
 <!DOCTYPE html>
 <html>
 <head>
   <title>Medicine Form - ${editorData.patientName}</title>
   <style>
-    body { font-family: Arial, sans-serif; background: #fff; margin: 0; padding: 0; }
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; background: #f1f5f9; color: #1e293b; padding: 20px; }
     .page {
       width: 595px;
+      margin: 0 auto;
+      background: #fff;
       min-height: 842px;
-      margin: 20px auto;
-      border: 2px solid #298FCA;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
       position: relative;
-      padding-bottom: 140px;
     }
-    .header-bar {
-      background: linear-gradient(135deg, #298FCA 0%, #1a6fa0 100%);
-      padding: 18px 40px 14px;
+    .header {
+      background-color: #298FCA;
+      height: 75px;
+      padding: 0 0 0 20px;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      color: #fff;
-    }
-    .clinic-name { font-size: 26px; font-weight: 900; letter-spacing: 2px; }
-    .clinic-tagline { font-size: 10px; color: #d0eeff; margin-top: 2px; }
-    .green-bar { background-color: #ACCF37; height: 6px; }
-    .doc-meta { padding: 14px 40px 8px; display: flex; justify-content: space-between; font-size: 12px; color: #333; }
-    .divider { height: 1px; background: #e0e0e0; margin: 0 40px; }
-    .subject-heading { text-align: center; font-size: 16px; font-weight: 900; letter-spacing: 2px; padding: 18px 40px 30px; }
-    .body-text { padding: 0 40px; font-size: 13px; color: #222; line-height: 1.8; }
-    .medicine-section { margin: 18px 40px; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; }
-    .medicine-header { background: #f8fafc; padding: 8px 12px; font-size: 11px; font-weight: 800; color: #298FCA; border-bottom: 1px solid #e0e0e0; }
-    .medicine-table { width: 100%; border-collapse: collapse; }
-    .payment-text { padding: 6px 40px 0; font-size: 12.5px; color: #222; }
-    .seal-area { text-align: center; padding: 30px 40px 0; font-size: 10px; color: #555; }
-    .footer-bar {
-      background: linear-gradient(135deg, #298FCA 0%, #1a6fa0 100%);
-      padding: 12px 40px;
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      width: 100%;
-      box-sizing: border-box;
-      display: flex;
       justify-content: space-between;
-      color: #fff;
+    }
+    .logo-box {
+      background-color: #ffffff;
+      height: 100%;
+      padding: 10px 25px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-box img {
+      height: 55px;
+      object-fit: contain;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      margin-right: 30px;
+    }
+    .globe-icon {
+      stroke: #ffffff;
+    }
+    .body { padding: 35px 40px; flex-grow: 1; }
+    .doc-meta { display: flex; justify-content: space-between; font-size: 11px; color: #64748b; margin-bottom: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px; }
+    .subject-heading { text-align: center; font-size: 15px; font-weight: 900; letter-spacing: 1.5px; padding: 15px 0 25px; color: #0f172a; text-transform: uppercase; }
+    .body-text { font-size: 13px; color: #334155; line-height: 1.8; margin-bottom: 25px; }
+    .body-text p { margin-bottom: 12px; }
+    .medicine-section { border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; margin-bottom: 25px; }
+    .medicine-header { background: #f8fafc; padding: 10px 14px; font-size: 11px; font-weight: 800; color: #298FCA; border-bottom: 1px solid #e2e8f0; text-transform: uppercase; letter-spacing: 0.5px; }
+    .medicine-table { width: 100%; border-collapse: collapse; }
+    .payment-text { font-size: 13px; color: #1e293b; font-weight: 600; margin-bottom: 25px; background: #fafafb; padding: 12px 16px; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .seal-area { text-align: center; font-size: 10px; color: #94a3b8; margin-top: 30px; }
+    
+    .footer {
+      background-color: #ACCF37;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      width: 100%;
+    }
+    .footer-col {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      color: #ffffff;
       font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      height: 24px;
+    }
+    .footer-col.border-left {
+      border-left: 1.5px solid rgba(255, 255, 255, 0.6);
+    }
+    .footer-icon {
+      stroke: #ffffff;
+    }
+
+    @media print {
+      body { background: #ffffff; padding: 0; margin: 0; }
+      .page {
+        width: 100vw;
+        max-width: 100%;
+        height: 98vh;
+        min-height: 98vh;
+        border: none;
+        box-shadow: none;
+        margin: 0;
+        border-radius: 0;
+      }
     }
   </style>
 </head>
 <body>
 <div class="page">
-  <div class="header-bar">
-    <div>
-      <div class="clinic-name">SPIRITUAL</div>
-      <div class="clinic-tagline">WWW.SPIRITUALHOMEO.COM</div>
+  <div class="header">
+    <div class="logo-box">
+      <img src="${logoUrl}" alt="SPIRITUAL HOMEOPATHY" />
     </div>
-    <div>
-      <img src="data:image/png;base64,${APP_ICON_BASE64}" style="height: 45px; width: 45px; border-radius: 8px;" />
+    <div class="header-right">
+      <svg class="globe-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+      <span>WWW.SPIRITUALHOMEO.COM</span>
     </div>
   </div>
-  <div class="green-bar"></div>
-  <div class="doc-meta">
-    <div>DATE: ${editorData.formDate}</div>
-    <div>support@spiritualhomeo.com</div>
+
+  <div class="body">
+    <div class="doc-meta">
+      <div><strong>DATE:</strong> ${editorData.formDate}</div>
+      <div>support@spiritualhomeo.com</div>
+    </div>
+    <div class="subject-heading">TO WHOM SO EVER IT MAY CONCERN</div>
+    <div class="body-text">
+      <p>THIS IS TO CERTIFY THAT <span style="color: #298FCA; font-weight: 800;">${genderTitle} ${editorData.patientName.toUpperCase()}</span> AGED ABOUT <strong>${editorData.age || '__'} YEARS</strong>, HAS BEEN UNDER OUR TREATMENT AT <strong>SPIRITUAL HOMEOPATHY</strong> FOR THE MANAGEMENT OF <span style="font-weight: 800; color: #0f172a;">${(editorData.subject || '').toUpperCase()}</span>.</p>
+      <p>${heShe} NEEDED TO TAKE HOMEOPATHY MEDICINE FOR <strong>${editorData.duration} MONTHS</strong>. WE RECOMMENDED THAT ${genderTitle} ${editorData.patientName.toUpperCase()} CONTINUES TO FOLLOW THE PRESCRIBED MEDICATIONS.</p>
+    </div>
+    <div class="medicine-section">
+      <div class="medicine-header">PRESCRIBED MEDICINES</div>
+      <table class="medicine-table">${medRows}</table>
+    </div>
+    ${editorData.amountPaid ? `<div class="payment-text">Paid Rs.${editorData.amountPaid}/- for ${editorData.duration} Months consultation and medicines.</div>` : ''}
+    <div class="seal-area">
+      <p style="font-style: italic;">This is a computer-generated document and does not require a physical signature.</p>
+      <p style="margin-top: 6px; font-weight: bold; color: #64748b;">Spiritual Homeopathy Clinic · ${displayBranch}</p>
+    </div>
   </div>
-  <div class="divider"></div>
-  <div class="subject-heading">TO WHOM SO EVER IT MAY CONCERN</div>
-  <div class="body-text">
-    <p>THIS IS TO CERTIFY THAT <span style="color: #298FCA; font-weight: 900;">${genderTitle} ${editorData.patientName.toUpperCase()}</span> AGED ABOUT <strong>${editorData.age || '__'} YEARS</strong>, HAS BEEN UNDER OUR TREATMENT AT <strong>SPIRITUAL HOMEOPATHY</strong> FOR THE MANAGEMENT OF <span style="font-weight: 900;">${(editorData.subject || '').toUpperCase()}</span></p>
-    <p>${heShe} NEEDED TO TAKE HOMEOPATHY MEDICINE FOR <strong>${editorData.duration} MONTHS</strong>. WE RECOMMENDED THAT ${genderTitle} ${editorData.patientName.toUpperCase()} CONTINUES TO FOLLOW THE PRESCRIBED MEDICATIONS.</p>
-  </div>
-  <div class="medicine-section">
-    <div class="medicine-header">PRESCRIBED MEDICINES</div>
-    <table class="medicine-table">${medRows}</table>
-  </div>
-  ${editorData.amountPaid ? `<div class="payment-text">Paid Rs.${editorData.amountPaid}/- for ${editorData.duration} Months consultation and medicines.</div>` : ''}
-  <div class="seal-area">
-    <br/><br/>
-    <p style="font-style: italic;">This is a computer-generated document and does not require a physical signature.</p>
-    <p style="margin-top: 4px;">Spiritual Homeopathy · KPHB</p>
-  </div>
-  <div class="footer-bar">
-    <div>☎ 9030 176 176<br/>support@spiritualhomeo.com</div>
-    <div style="text-align: right;">KPHB, Hyderabad, TS<br/>www.spiritualhomeo.com</div>
+
+  <div class="footer">
+    <div class="footer-col">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+      <span>9095 176 176</span>
+    </div>
+    <div class="footer-col border-left">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+      <span>SPIRITUALHOMEO@GMAIL.COM</span>
+    </div>
+    <div class="footer-col border-left">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+      <span>${displayBranch}</span>
+    </div>
   </div>
 </div>
 <script>
@@ -1783,13 +3296,22 @@ const ReceptionDashboard = () => {
           ? (Number(paymentDetails.cashAmount) + Number(paymentDetails.upiAmount))
           : Number(customFeeAmount || 600));
 
+      const itemsPaid = {
+        consultation: includeConsultation ? Number(consultationFee) : 0,
+        medicine: includeMedicine ? Number(medicineFee) : 0,
+        dietPlan: includeDiet ? Number(dietFee) : 0
+      };
+
       const updatePayload = {
         paymentStatus: 'paid',
         paymentCollectedAt: new Date().toISOString(),
         paymentRequested: false,
         paymentMethod: method,
         amountPaid: amountPaid,
+        itemsPaid: itemsPaid,
+        includeDiet: includeDiet,
         paymentId: paymentId || (selectedBill.source === 'appointments' ? 'ONLINE_' : 'WALKIN_') + method.toUpperCase(),
+        ...(selectedBill.status === 'completed' ? { status: 'done' } : {}),
         ...(isSplit ? {
           paymentSplitDetails: splitDetails || {
             cash: Number(paymentDetails.cashAmount),
@@ -1805,6 +3327,51 @@ const ReceptionDashboard = () => {
 
       // Update payment status
       await updateDoc(docRef, updatePayload);
+
+      // Consume checkout unlock request if it was approved
+      if (unlockRequest && unlockRequest.status === 'approved') {
+        try {
+          await updateDoc(doc(db, 'checkout_unlock_requests', unlockRequest.id), {
+            status: 'used',
+            usedAt: new Date().toISOString()
+          });
+        } catch (err) {
+          console.warn('Error marking unlock request as used:', err);
+        }
+      }
+
+      // Mark matching nutrition plan as paid if selected
+      if (includeDiet && activeDietPlanId) {
+        try {
+          await updateDoc(doc(db, 'nutrition_plans', activeDietPlanId), {
+            paymentStatus: 'paid',
+            paymentCollectedAt: new Date().toISOString(),
+            paymentMethod: method,
+            amountPaid: Number(dietFee)
+          });
+          
+          // Send notification to patient app
+          const patientUid = selectedBill.patientId || selectedBill.id;
+          if (patientUid && patientUid !== 'WALKIN_USER') {
+            await addDoc(collection(db, 'notifications'), {
+              userId: patientUid,
+              title: '🥦 30-Day Diet Plan Unlocked!',
+              body: 'Your custom 30-day nutrition and diet plan is now unlocked and available in your app!',
+              type: 'diet_unlocked',
+              isRead: false,
+              createdAt: serverTimestamp()
+            });
+            sendPushNotification(
+              patientUid,
+              '🥦 30-Day Diet Plan Unlocked!',
+              'Your custom 30-day nutrition and diet plan is now unlocked and available in your app!',
+              'diet_unlocked'
+            );
+          }
+        } catch (planErr) {
+          console.warn("Could not mark nutrition plan as paid:", planErr);
+        }
+      }
 
       // Sync corresponding patient document if already checked in / registered
       if (isAppointment) {
@@ -1828,6 +3395,8 @@ const ReceptionDashboard = () => {
             await updateDoc(patientDocRef, {
               paymentStatus: 'paid',
               amountPaid: amountPaid,
+              itemsPaid: itemsPaid,
+              includeDiet: includeDiet,
               paymentMethod: method
             });
           }
@@ -1856,11 +3425,15 @@ const ReceptionDashboard = () => {
 
           if (!snapAppt.empty) {
             for (const apptDoc of snapAppt.docs) {
+              const currentApptStatus = apptDoc.data().status;
               await updateDoc(doc(db, 'appointments', apptDoc.id), {
                 paymentStatus: 'paid',
                 amountPaid: amountPaid,
+                itemsPaid: itemsPaid,
+                includeDiet: includeDiet,
                 paymentMethod: method,
-                paymentId: paymentId || 'WALKIN_' + method.toUpperCase()
+                paymentId: paymentId || 'WALKIN_' + method.toUpperCase(),
+                ...(currentApptStatus === 'completed' ? { status: 'done' } : {})
               });
             }
           }
@@ -1879,7 +3452,7 @@ const ReceptionDashboard = () => {
         const upiAmt = splitDetails ? splitDetails.upi : Number(paymentDetails.upiAmount);
         if (cashAmt > 0) {
           await addDoc(collection(db, 'transactions'), {
-            type: 'consultation',
+            type: includeMedicine ? 'medicine' : 'consultation',
             patientId: isAppointment ? (selectedBill.patientId || selectedBill.id) : selectedBill.id,
             patientName: selectedBill.fullName || 'Walk-in',
             amount: cashAmt,
@@ -1889,12 +3462,13 @@ const ReceptionDashboard = () => {
             recordedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception',
             paymentId: 'SPLIT_LEG1_CASH',
             doctor: doctorName,
+            itemsPaid: itemsPaid,
             timestamp: serverTimestamp()
           });
         }
         if (upiAmt > 0) {
           await addDoc(collection(db, 'transactions'), {
-            type: 'consultation',
+            type: includeMedicine ? 'medicine' : 'consultation',
             patientId: isAppointment ? (selectedBill.patientId || selectedBill.id) : selectedBill.id,
             patientName: selectedBill.fullName || 'Walk-in',
             amount: upiAmt,
@@ -1904,12 +3478,13 @@ const ReceptionDashboard = () => {
             recordedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception',
             paymentId: 'SPLIT_LEG2_UPI',
             doctor: doctorName,
+            itemsPaid: itemsPaid,
             timestamp: serverTimestamp()
           });
         }
       } else {
         await addDoc(collection(db, 'transactions'), {
-          type: 'consultation',
+          type: includeMedicine ? 'medicine' : 'consultation',
           patientId: isAppointment ? (selectedBill.patientId || selectedBill.id) : selectedBill.id,
           patientName: selectedBill.fullName || 'Walk-in',
           amount: amountPaid,
@@ -1919,20 +3494,30 @@ const ReceptionDashboard = () => {
           recordedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception',
           paymentId: paymentId || '',
           doctor: doctorName,
+          itemsPaid: itemsPaid,
           timestamp: serverTimestamp()
         });
       }
 
       // Send payment receipt notification
       try {
+        const targetPatId = isAppointment ? (selectedBill.patientId || selectedBill.id) : selectedBill.id;
         await addDoc(collection(db, 'notifications'), {
-          userId: isAppointment ? (selectedBill.patientId || selectedBill.id) : selectedBill.id,
+          userId: targetPatId,
           title: '💳 Payment Received',
           body: `Payment of ₹${amountPaid} has been collected successfully via ${method.toUpperCase()} at the counter.`,
           type: 'payment_receipt',
           isRead: false,
           createdAt: serverTimestamp()
         });
+        if (targetPatId && targetPatId !== 'WALKIN_USER') {
+          sendPushNotification(
+            targetPatId,
+            '💳 Payment Received',
+            `Payment of ₹${amountPaid} has been collected successfully via ${method.toUpperCase()} at the counter.`,
+            'payment_receipt'
+          );
+        }
       } catch (notifErr) {
         console.warn("Could not create receipt notification:", notifErr);
       }
@@ -1952,7 +3537,7 @@ const ReceptionDashboard = () => {
           paymentAmount: amountPaid,
           paymentMethod: method,
           paymentCollectedAt: serverTimestamp(),
-          appointmentDate: selectedBill.appointmentDate || selectedBill.date || selectedBill.dateString || '',
+          appointmentDate: selectedBill.appointmentDate || selectedBill.dateString || selectedBill.date || '',
           appointmentTime: selectedBill.appointmentTime || selectedBill.timeSlot || '',
           followUpDate: selectedBill.followUpDate || '',
           followUpInterval: selectedBill.followUpInterval || '',
@@ -1963,14 +3548,581 @@ const ReceptionDashboard = () => {
         console.warn("Could not add patient to patient_list:", listErr);
       }
 
-      alert('Payment collected successfully!');
+      const printInvoice = window.confirm('Payment collected successfully! Would you like to print the invoice/receipt now?');
       stopQrPolling();
       setShowPayModal(false);
       setSelectedBill(null);
       fetchData();
+      if (printInvoice) {
+        generatePaymentInvoice({
+          patientName: selectedBill.fullName || selectedBill.patientName || 'Patient',
+          phone: selectedBill.phone || 'N/A',
+          doctor: selectedBill.doctor || selectedBill.doctorName || 'General Doctor',
+          branch: selectedBill.branchName || userData?.branchName || 'Clinic',
+          date: selectedBill.appointmentDate || selectedBill.dateString || new Date().toLocaleDateString('en-GB'),
+          timeSlot: selectedBill.appointmentTime || selectedBill.timeSlot || 'N/A',
+          amountPaid,
+          method,
+          paymentId: paymentId || '',
+          isSplit,
+          splitDetails: isSplit ? (splitDetails || { cash: Number(paymentDetails.cashAmount), upi: Number(paymentDetails.upiAmount) }) : null
+        });
+      }
     } catch (err) {
       alert('Error updating payment: ' + err.message);
     }
+  };
+
+  const handleShareNutritionInvoiceWhatsApp = (plan) => {
+    if (!plan) return;
+    let phone = plan.patientPhone || plan.phone;
+    if (!phone || phone === 'N/A' || phone === '') {
+      phone = prompt("Enter Patient's WhatsApp Phone Number (10 digits):", "");
+      if (!phone) return;
+    }
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      alert("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    const patientName = plan.patientName || 'Patient';
+    const doctorName = plan.doctorName || plan.doctor || 'Doctor';
+    const amountPaid = plan.amountPaid || plan.amount || 500;
+    const paymentMethod = (plan.paymentMethod || 'cash').toUpperCase();
+    const txnId = plan.paymentId || 'N/A';
+    const branchName = plan.branchName || plan.branch || userData?.branchName || 'Clinic';
+    const validity = plan.startDate && plan.expiryDate ? `${plan.startDate} to ${plan.expiryDate}` : '30 Days';
+
+    const message = `*SPIRITUAL HOMEOPATHY - NUTRITION PAYMENT RECEIPT*
+
+Dear *${patientName}*,
+
+Your payment for the *Custom Nutrition & 30-Day Diet Plan* has been successfully received. Thank you!
+
+*Receipt Details:*
+• *Patient Name:* ${patientName}
+• *Phone:* +91 ${cleanPhone}
+• *Doctor:* Dr. ${doctorName}
+• *Branch:* ${branchName}
+• *Total Fee Paid:* ₹${amountPaid}
+• *Payment Method:* ${paymentMethod}
+• *Transaction ID:* ${txnId}
+• *Validity:* ${validity}
+• *Payment Status:* PAID ✓
+
+Your customized diet plan is now active! You can view it under the "Diet Plan" tab in the Patient Mobile App.
+
+For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
+
+    const url = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank');
+  };
+
+  const handleShareNutritionDietWhatsApp = (plan) => {
+    if (!plan) return;
+    let phone = plan.patientPhone || plan.phone;
+    if (!phone || phone === 'N/A' || phone === '') {
+      phone = prompt("Enter Patient's WhatsApp Phone Number (10 digits):", "");
+      if (!phone) return;
+    }
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      alert("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    const patientName = plan.patientName || 'Patient';
+    const doctorName = plan.doctorName || plan.doctor || 'Doctor';
+    const deficiencies = plan.deficiencies?.join(', ') || 'None';
+    const avoid = plan.foodsToAvoid || 'None specified.';
+    const eat = plan.foodsToEat || 'None specified.';
+
+    // Construct a concise meal plan summary for the first 3 days
+    let scheduleSummary = '';
+    if (plan.meals && plan.meals.length > 0) {
+      plan.meals.slice(0, 3).forEach(m => {
+        scheduleSummary += `*Day ${m.dayNumber}:*\n• Breakfast: ${m.breakfast}\n• Lunch: ${m.lunch}\n• Snacks: ${m.snacks}\n• Dinner: ${m.dinner}\n\n`;
+      });
+    }
+
+    const message = `*SPIRITUAL HOMEOPATHY - CUSTOM DIET PLAN*
+
+Dear *${patientName}*,
+
+Dr. *${doctorName}* has prescribed a customized 30-day diet plan for you.
+
+*Vitals & Physical Stats:*
+• *Age:* ${plan.age} yrs
+• *Height:* ${plan.height} cm
+• *Weight:* ${plan.weight} kg
+• *BMI:* ${plan.bmi}
+• *Deficiencies:* ${deficiencies}
+
+*Dietary Guidelines:*
+❌ *Foods to Avoid:*
+${avoid}
+
+✔️ *Foods to Eat:*
+${eat}
+
+*Diet Schedule (First 3 Days Preview):*
+${scheduleSummary}
+
+*Note:* You can view your complete 30-Day Diet Schedule directly on your *Spiritual Homeopathy Patient App*. Download/Open the app to track your daily progress!
+
+Wishing you good health!`;
+
+    const url = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank');
+  };
+
+  const generateNutritionPaymentInvoice = (plan) => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const invoiceNo = `INV-NUT-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${Math.floor(Math.random() * 9000 + 1000)}`;
+
+    const logoUrl = logo.startsWith('data:') ? logo : (window.location.origin + logo);
+    const branchNameRaw = (plan.branchName || 'Chandnagar').toUpperCase();
+    const displayBranch = branchNameRaw.includes('HYD') ? branchNameRaw : `${branchNameRaw}, HYD, TS`;
+
+    const methodLabel = plan.paymentMethod === 'cash' ? 'Cash'
+      : plan.paymentMethod === 'upi' ? 'UPI'
+        : plan.paymentMethod === 'split' ? 'Split Payment'
+          : plan.paymentMethod.toUpperCase();
+
+    const splitRows = plan.paymentMethod === 'split' && plan.paymentSplitDetails ? `
+      <tr>
+        <td style="padding:10px 14px;color:#64748b;font-size:12px;">Cash Collected at Counter</td>
+        <td style="padding:10px 14px;font-weight:700;text-align:right;font-size:12px;color:#0f172a;">₹${plan.paymentSplitDetails.cash || 0}</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 14px;color:#64748b;font-size:12px;">UPI / Online Collected</td>
+        <td style="padding:10px 14px;font-weight:700;text-align:right;font-size:12px;color:#0f172a;">₹${plan.paymentSplitDetails.upi || 0}</td>
+      </tr>` : '';
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Payment Receipt - ${plan.patientName}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; background: #f1f5f9; color: #1e293b; padding: 20px; }
+    .page {
+      width: 595px;
+      margin: 0 auto;
+      background: #fff;
+      min-height: 842px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+      position: relative;
+    }
+    .header {
+      background-color: #298FCA;
+      height: 75px;
+      padding: 0 0 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .logo-box {
+      background-color: #ffffff;
+      height: 100%;
+      padding: 10px 25px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-box img {
+      height: 55px;
+      object-fit: contain;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      margin-right: 30px;
+    }
+    .body { padding: 35px 40px; flex-grow: 1; }
+    .section-title { font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .section-title::after { content: ''; flex: 1; height: 1px; background: #e2e8f0; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin-bottom: 25px; }
+    .info-item { display: flex; flex-direction: column; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; }
+    .info-item label { font-size: 9px; color: #64748b; margin-bottom: 3px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; }
+    .info-item span { font-size: 12px; color: #0f172a; font-weight: 600; }
+    .table-section { margin-top: 10px; }
+    .bill-table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    .bill-table th { background: #f8fafc; border-bottom: 2px solid #e2e8f0; padding: 10px 14px; text-align: left; font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; letter-spacing: 0.5px; }
+    .bill-table td { padding: 14px; border-bottom: 1px solid #e2e8f0; font-size: 12px; color: #0f172a; }
+    .price-box { margin-top: 20px; display: flex; justify-content: flex-end; }
+    .price-table { width: 260px; border-collapse: collapse; }
+    .price-table td { padding: 8px 14px; font-size: 12px; color: #64748b; }
+    .grand-total { font-size: 15px; font-weight: 900; color: #298FCA !important; }
+    .paid-badge { border: 2.5px solid #10b981; color: #10b981; font-weight: 900; padding: 3px 8px; border-radius: 4px; font-size: 12px; text-transform: uppercase; display: inline-block; transform: rotate(-5deg); margin-top: 15px; }
+    .footer { border-top: 1px dashed #e2e8f0; padding: 25px 40px; display: flex; justify-content: space-between; align-items: center; background: #fff; }
+    .footer-left { font-size: 10px; color: #64748b; line-height: 1.5; }
+    .footer-right { text-align: right; font-size: 10px; color: #64748b; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <div>
+      <div class="header">
+        <div class="logo-box">
+          <img src="${logoUrl}" alt="SPIRITUAL HOMEOPATHY" />
+        </div>
+        <div class="header-right">
+          <span>BRANCH: ${displayBranch}</span>
+        </div>
+      </div>
+
+      <div class="body">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 30px;">
+          <div>
+            <h1 style="font-size: 20px; font-weight: 900; color: #0f172a; text-transform: uppercase; letter-spacing: 1px;">Nutrition Receipt</h1>
+            <span class="paid-badge">PAID ✓</span>
+          </div>
+          <div style="text-align: right; font-size: 12px; line-height: 1.6;">
+            <div><strong>Receipt No:</strong> ${invoiceNo}</div>
+            <div><strong>Date:</strong> ${dateStr} at ${timeStr}</div>
+          </div>
+        </div>
+
+        <div class="section-title">Patient details</div>
+        <div class="info-grid">
+          <div class="info-item">
+            <label>Patient Name</label>
+            <span>${plan.patientName}</span>
+          </div>
+          <div class="info-item">
+            <label>Contact Number</label>
+            <span>+91 ${plan.patientPhone}</span>
+          </div>
+          <div class="info-item">
+            <label>Age / BMI</label>
+            <span>${plan.age} Years / ${plan.bmi}</span>
+          </div>
+          <div class="info-item">
+            <label>Prescribed By</label>
+            <span>Dr. ${plan.doctorName}</span>
+          </div>
+        </div>
+
+        <div class="section-title">Service details</div>
+        <div class="table-section">
+          <table class="bill-table">
+            <thead>
+              <tr>
+                <th style="width: 70%;">Description</th>
+                <th style="text-align: right; width: 30%;">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>
+                  <strong>30-Day Customized Indian Diet Plan</strong><br/>
+                  <span style="font-size: 11px; color: #64748b; margin-top: 4px; display: inline-block;">
+                    Includes custom morning/evening meal mapping and mobile notifications.<br/>
+                    Deficiencies: ${plan.deficiencies?.join(', ') || 'None'}<br/>
+                    Disorders: ${[plan.disorders?.sugar ? 'Diabetes' : '', plan.disorders?.bp ? 'BP' : '', plan.disorders?.thyroid ? 'Thyroid' : ''].filter(Boolean).join(', ') || 'None'}
+                  </span>
+                </td>
+                <td style="text-align: right; font-weight: 700; font-size: 13px;">₹${(plan.amount || 500).toFixed(2)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="price-box">
+          <table class="price-table">
+            <tr>
+              <td style="padding-top: 0;">Payment Method</td>
+              <td style="font-weight: 700; text-align: right; color: #0f172a; padding-top: 0;">${methodLabel}</td>
+            </tr>
+            ${splitRows}
+            <tr style="border-top: 1px solid #e2e8f0;">
+              <td class="grand-total" style="padding-top: 12px;">Grand Total Paid</td>
+              <td class="grand-total" style="font-weight: 900; text-align: right; padding-top: 12px;">₹${(plan.amount || 500).toFixed(2)}</td>
+            </tr>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="footer-left">
+        <div style="font-weight: 800; color: #0f172a;">Spiritual Homeopathy</div>
+        <div>☎ 9030 176 176</div>
+        <div>✉ support@spiritualhomeo.com</div>
+      </div>
+      <div class="footer-right">
+        <div>Health & Wellness First</div>
+        <div style="font-weight: 700; color: #298FCA;">www.spiritualhomeo.com</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    window.onload = function() {
+      window.print();
+    }
+  </script>
+</body>
+</html>`;
+
+    printWindow.document.write(html);
+    printWindow.document.close();
+  };
+
+  const generatePaymentInvoice = (data) => {
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+    const now = new Date();
+    const dateStr = now.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const invoiceNo = `INV-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${Math.floor(Math.random() * 9000 + 1000)}`;
+
+    const methodLabel = data.method === 'cash' ? 'Cash'
+      : data.method === 'upi' ? 'UPI'
+        : data.method === 'split' ? 'Split Payment'
+          : data.method === 'razorpay' || data.method === 'razorpay_checkout' ? 'Razorpay Online'
+            : data.method === 'app' ? 'Razorpay (Patient App)'
+              : data.method.toUpperCase();
+
+    const splitRows = data.isSplit && data.splitDetails ? `
+      <tr>
+        <td style="padding:10px 14px;color:#64748b;font-size:12px;">Cash Collected at Counter</td>
+        <td style="padding:10px 14px;font-weight:700;text-align:right;font-size:12px;color:#0f172a;">₹${data.splitDetails.cash || 0}</td>
+      </tr>
+      <tr>
+        <td style="padding:10px 14px;color:#64748b;font-size:12px;">UPI / Online Collected</td>
+        <td style="padding:10px 14px;font-weight:700;text-align:right;font-size:12px;color:#0f172a;">₹${data.splitDetails.upi || 0}</td>
+      </tr>` : '';
+
+    const logoUrl = logo.startsWith('data:') ? logo : (window.location.origin + logo);
+    const branchNameRaw = (data.branch || 'Chandnagar').toUpperCase();
+    const displayBranch = branchNameRaw.includes('HYD') ? branchNameRaw : `${branchNameRaw}, HYD, TS`;
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <title>Payment Receipt - ${data.patientName}</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap');
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; background: #f1f5f9; color: #1e293b; padding: 20px; }
+    .page {
+      width: 595px;
+      margin: 0 auto;
+      background: #fff;
+      min-height: 842px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+      position: relative;
+    }
+    .header {
+      background-color: #298FCA;
+      height: 75px;
+      padding: 0 0 0 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .logo-box {
+      background-color: #ffffff;
+      height: 100%;
+      padding: 10px 25px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .logo-box img {
+      height: 55px;
+      object-fit: contain;
+    }
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      margin-right: 30px;
+    }
+    .globe-icon {
+      stroke: #ffffff;
+    }
+    .body { padding: 35px 40px; flex-grow: 1; }
+    .section-title { font-size: 10px; font-weight: 800; color: #64748b; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+    .section-title::after { content: ''; flex: 1; height: 1px; background: #e2e8f0; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin-bottom: 25px; }
+    .info-item { display: flex; flex-direction: column; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; }
+    .info-item label { font-size: 9px; color: #64748b; margin-bottom: 3px; text-transform: uppercase; font-weight: 700; letter-spacing: 0.5px; }
+    .info-item span { font-size: 13px; font-weight: 700; color: #0f172a; }
+    .amount-box {
+      background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+      border: 1.5px dashed #22c55e;
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 25px;
+    }
+    .amount-label { font-size: 10px; color: #166534; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
+    .amount-val { font-size: 26px; font-weight: 900; color: #166534; margin-top: 4px; }
+    .badge-paid {
+      background-color: #22c55e;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 5px 14px;
+      border-radius: 20px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      display: inline-block;
+    }
+    .split-table { width: 100%; border-collapse: collapse; margin-bottom: 25px; background: #fafafb; border-radius: 8px; overflow: hidden; border: 1px solid #f1f5f9; }
+    .split-table td { padding: 10px 14px; font-size: 12px; color: #475569; }
+    .split-table tr:not(:last-child) td { border-bottom: 1px dashed #e2e8f0; }
+    .meta-footer { font-size: 10px; color: #94a3b8; line-height: 1.8; margin-top: 15px; border-top: 1px solid #f1f5f9; padding-top: 15px; display: flex; flex-direction: column; gap: 3px; }
+    
+    .footer {
+      background-color: #ACCF37;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      width: 100%;
+    }
+    .footer-col {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      color: #ffffff;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      height: 24px;
+    }
+    .footer-col.border-left {
+      border-left: 1.5px solid rgba(255, 255, 255, 0.6);
+    }
+    .footer-icon {
+      stroke: #ffffff;
+    }
+    .invoice-tag {
+      font-size: 10px;
+      font-weight: 800;
+      background: rgba(41, 143, 202, 0.08);
+      color: #298FCA;
+      padding: 4px 12px;
+      border-radius: 20px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      border: 1px solid rgba(41, 143, 202, 0.15);
+    }
+
+    @media print {
+      body { background: #ffffff; padding: 0; margin: 0; }
+      .page {
+        width: 100vw;
+        max-width: 100%;
+        height: 98vh;
+        min-height: 98vh;
+        border: none;
+        box-shadow: none;
+        margin: 0;
+        border-radius: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <div class="logo-box">
+      <img src="${logoUrl}" alt="SPIRITUAL HOMEOPATHY" />
+    </div>
+    <div class="header-right">
+      <svg class="globe-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+      <span>WWW.SPIRITUALHOMEO.COM</span>
+    </div>
+  </div>
+
+  <div class="body">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 25px;">
+      <h2 style="font-size: 16px; font-weight: 900; letter-spacing: 1px; color: #1e293b; text-transform: uppercase;">Payment Receipt</h2>
+      <div class="invoice-tag">RECEIPT</div>
+    </div>
+
+    <div class="section-title">Patient Details</div>
+    <div class="info-grid">
+      <div class="info-item"><label>Patient Name</label><span>${data.patientName}</span></div>
+      <div class="info-item"><label>Phone Number</label><span>+91 ${data.phone}</span></div>
+      <div class="info-item"><label>Consultant Doctor</label><span>${data.doctor}</span></div>
+      <div class="info-item"><label>Clinic Branch</label><span>${data.branch}</span></div>
+      <div class="info-item"><label>Appointment Date</label><span>${data.date}</span></div>
+      <div class="info-item"><label>Time Slot</label><span>${data.timeSlot}</span></div>
+    </div>
+    
+    <div class="section-title">Payment Information</div>
+    <div class="amount-box">
+      <div>
+        <div class="amount-label">Total Amount Paid</div>
+        <div class="amount-val">₹${Number(data.amountPaid).toFixed(2)}</div>
+      </div>
+      <div style="text-align: right;">
+        <span class="badge-paid">PAID ✓</span>
+        <div style="font-size: 9px; font-weight: 800; color: #475569; margin-top: 8px; text-transform: uppercase; letter-spacing: 0.5px;">via ${methodLabel}</div>
+      </div>
+    </div>
+
+    ${data.isSplit ? `<table class="split-table">${splitRows}</table>` : ''}
+
+    <div class="meta-footer">
+      ${data.paymentId ? `<div><strong>Payment ID:</strong> ${data.paymentId}</div>` : ''}
+      <div><strong>Invoice No:</strong> ${invoiceNo}</div>
+      <div><strong>Issued At:</strong> ${dateStr} at ${timeStr}</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <div class="footer-col">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path></svg>
+      <span>9095 176 176</span>
+    </div>
+    <div class="footer-col border-left">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
+      <span>SPIRITUALHOMEO@GMAIL.COM</span>
+    </div>
+    <div class="footer-col border-left">
+      <svg class="footer-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+      <span>${displayBranch}</span>
+    </div>
+  </div>
+</div>
+<script>window.onload = function() { window.print(); }</script>
+</body>
+</html>`;
+
+    printWindow.document.write(html);
+    printWindow.document.close();
   };
 
   const generateRazorpayQR = async () => {
@@ -1998,7 +4150,7 @@ const ReceptionDashboard = () => {
           usage: 'single_use',
           fixed_amount: true,
           amount: Math.round(Number(feeAmount) * 100),
-          description: `Consultation fee for ${selectedBill.fullName || 'Patient'}`
+          description: `${includeMedicine ? 'Consultation & Medicine Fee' : 'Consultation Fee'} for ${selectedBill.fullName || 'Patient'}`
         })
       });
 
@@ -2069,7 +4221,7 @@ const ReceptionDashboard = () => {
         amount: Math.round(Number(feeAmount) * 100), // in paise
         currency: 'INR',
         name: 'Spiritual Homeopathy Clinic',
-        description: `Consultation Fee - ${selectedBill.fullName || 'Patient'}`,
+        description: `${includeMedicine ? 'Consultation & Medicine Fee' : 'Consultation Fee'} - ${selectedBill.fullName || 'Patient'}`,
         image: 'https://i.imgur.com/3g7A6tw.png',
         handler: async function (response) {
           const paymentId = response.razorpay_payment_id;
@@ -2100,19 +4252,151 @@ const ReceptionDashboard = () => {
     }
   };
 
-  const handleSendFeeToPatient = async () => {
+  const handleShareReceiptWhatsApp = (bill) => {
+    if (!bill) return;
+    let phone = bill.phone;
+    if (!phone || phone === 'N/A' || phone === '') {
+      phone = prompt("Enter Patient's WhatsApp Phone Number (10 digits):", "");
+      if (!phone) return;
+    }
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length !== 10) {
+      alert("Please enter a valid 10-digit mobile number.");
+      return;
+    }
+    const patientName = bill.fullName || bill.patientName || 'Patient';
+    const doctorName = bill.doctor || bill.doctorName || 'General Doctor';
+    const apptDate = bill.appointmentDate || bill.dateString || new Date().toLocaleDateString('en-GB');
+    const timeSlot = bill.appointmentTime || bill.timeSlot || 'N/A';
+    const amountPaid = bill.amountPaid || bill.paymentAmount || customFeeAmount;
+    const paymentMethod = (bill.paymentMethod || 'online').toUpperCase();
+    const txnId = bill.paymentId || 'N/A';
+    const branchName = bill.branchName || userData?.branchName || 'Clinic';
+
+    const message = `*SPIRITUAL HOMEOPATHY - PAYMENT RECEIPT*
+
+Dear *${patientName}*,
+
+Your payment has been successfully received. Thank you!
+
+*Receipt Details:*
+• *Patient Name:* ${patientName}
+• *Phone:* +91 ${cleanPhone}
+• *Doctor:* Dr. ${doctorName}
+• *Branch:* ${branchName}
+• *Appointment:* ${apptDate} (${timeSlot})
+• *Total Fee:* ₹${amountPaid}
+• *Payment Method:* ${paymentMethod}
+• *Transaction ID:* ${txnId}
+• *Payment Status:* PAID ✓
+
+For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
+
+    const url = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank');
+  };
+
+  const handleRequestUnlock = async () => {
     if (!selectedBill) return;
+    setRequestingUnlock(true);
+    try {
+      await addDoc(collection(db, 'checkout_unlock_requests'), {
+        billId: selectedBill.id,
+        patientName: selectedBill.fullName || selectedBill.patientName || 'Patient',
+        patientPhone: selectedBill.phone || 'N/A',
+        branchId: selectedBill.branchId || userData?.branchId || 'Unknown',
+        branchName: selectedBill.branchName || userData?.branchName || 'Unknown',
+        requestedBy: userData?.name || 'Receptionist',
+        status: 'pending',
+        createdAt: serverTimestamp()
+      });
+      alert('Unlock request sent to HR. Waiting for approval...');
+    } catch (err) {
+      console.error('Error creating unlock request:', err);
+      alert('Failed to send unlock request.');
+    } finally {
+      setRequestingUnlock(false);
+    }
+  };
+
+  const handleSendFeeToPatient = async (splitDetails = null) => {
+    if (!selectedBill) return;
+    const isSplit = !!splitDetails;
     try {
       const collectionName = selectedBill.source === 'appointments' ? 'appointments' : 'patients';
-      const ref = doc(db, collectionName, selectedBill.id);
+      const docRef = doc(db, collectionName, selectedBill.id);
 
-      await updateDoc(ref, {
+      const itemsPaid = {
+        consultation: includeConsultation ? Number(consultationFee) : 0,
+        medicine: includeMedicine ? Number(medicineFee) : 0,
+        dietPlan: includeDiet ? Number(dietFee) : 0
+      };
+
+      const updatePayload = {
         paymentRequested: true,
-        requestedAmount: Number(customFeeAmount),
-        paymentRequestedAt: serverTimestamp()
-      });
+        requestedAmount: Number(isSplit ? splitDetails.upiAmount : customFeeAmount),
+        paymentRequestedAt: serverTimestamp(),
+        paymentMethod: isSplit ? 'split' : 'online',
+        itemsPaid: itemsPaid,
+        ...(isSplit ? {
+          splitCounterAmount: Number(splitDetails.counterAmount),
+          splitCounterMethod: splitDetails.counterMethod || 'cash',
+          splitUpiAmount: Number(splitDetails.upiAmount)
+        } : {})
+      };
 
-      alert(`Consultation fee request of ₹${customFeeAmount} sent successfully to the patient app!`);
+      await updateDoc(docRef, updatePayload);
+
+      // Consume checkout unlock request if it was approved
+      if (unlockRequest && unlockRequest.status === 'approved') {
+        try {
+          await updateDoc(doc(db, 'checkout_unlock_requests', unlockRequest.id), {
+            status: 'used',
+            usedAt: new Date().toISOString()
+          });
+        } catch (err) {
+          console.warn('Error marking unlock request as used:', err);
+        }
+      }
+
+      // Determine patientId for push notification
+      const patientUserId = selectedBill.patientId || selectedBill.id;
+
+      // Send push notification to patient's app
+      try {
+        const totalAmount = isSplit
+          ? (Number(splitDetails.counterAmount) + Number(splitDetails.upiAmount))
+          : Number(customFeeAmount);
+
+        const notifBody = isSplit
+          ? `₹${splitDetails.counterAmount} collected via ${(splitDetails.counterMethod || 'cash').toUpperCase()} at counter. Please pay remaining ₹${splitDetails.upiAmount} via UPI in the app.`
+          : `Spiritual Homeopathy - ${selectedBill.branchName || 'Clinic'} has requested ₹${customFeeAmount} for your consultation. Tap to pay online.`;
+
+        await addDoc(collection(db, 'notifications'), {
+          userId: patientUserId,
+          title: isSplit ? '💰 Split Payment Requested' : '💳 Fee Payment Requested',
+          body: notifBody,
+          type: 'payment_request',
+          amount: totalAmount,
+          isRead: false,
+          createdAt: serverTimestamp()
+        });
+        if (patientUserId && patientUserId !== 'WALKIN_USER') {
+          sendPushNotification(
+            patientUserId,
+            isSplit ? '💰 Split Payment Requested' : '💳 Fee Payment Requested',
+            notifBody,
+            'payment_request'
+          );
+        }
+      } catch (notifErr) {
+        console.warn('Could not send payment notification:', notifErr);
+      }
+
+      const msg = isSplit
+        ? `Split payment request sent! ₹${splitDetails.counterAmount} collected at counter (${splitDetails.counterMethod}), ₹${splitDetails.upiAmount} requested via patient app.`
+        : `Fee request of ₹${customFeeAmount} sent to the patient's app!`;
+      alert(msg);
 
       setShowPayModal(false);
       setSelectedBill(null);
@@ -2120,6 +4404,664 @@ const ReceptionDashboard = () => {
     } catch (e) {
       console.error("Error sending fee to patient:", e);
       alert("Failed to send payment request.");
+    }
+  };
+
+  const generatePrefilledDiet = (age, deficiencies, disorders) => {
+    const baseBreakfast = [
+      "Idli with Ginger Chutney & Sambhar",
+      "Poha with Sprouts & Mint Coriander Chutney",
+      "Millet Rava Upma with roasted peanuts",
+      "Oats Porridge with Almonds & Flaxseeds",
+      "Sprouted Moong Besan Chilla with Curd"
+    ];
+    const baseLunch = [
+      "Ragi Roti + Mixed Dal + Sautéed Bhindi + Sprouted salad",
+      "Brown Rice + Beetroot Kadhi + Palak Paneer + Cucumber Raita",
+      "Jowar Roti + Lauki Sabzi + Chana Masala + Spiced Buttermilk",
+      "Multigrain Roti + Soya Chunk Curry + Methi Aloo + Curd"
+    ];
+    const baseSnack = [
+      "Roasted Makhana with green tea",
+      "Mixed fruit bowl (Papaya & Apple) with pumpkin seeds",
+      "Boiled Black Chana Salad with lemon juice",
+      "Dry fruits (Almonds & Walnuts) + Coconut water",
+      "Sesame Chikki (Low sugar)"
+    ];
+    const baseDinner = [
+      "Moong Dal Khichdi + Lauki Raita + Roasted Papad",
+      "Oats & Vegetable Soup + Paneer Tikka (Grilled)",
+      "Jowar Dosa with Tomato Chutney + Dal Tadka",
+      "Wheat Dalia Khichdi + Mixed Veg Salad + Curd"
+    ];
+
+    const deficiencyMeals = {
+      "Iron": {
+        breakfast: "Sprouted Moong Besan Chilla with Mint Chutney",
+        lunch: "Beetroot Curd Rice + Palak Dal + Sautéed Greens",
+        snack: "Dates & Pomegranate Fruit Salad",
+        dinner: "Sautéed Paneer & Broccoli with Sesame seeds"
+      },
+      "Calcium": {
+        breakfast: "Ragi Idli with Coconut Chutney & Milk",
+        lunch: "Multigrain Roti + Paneer Bhurji + Thick Curd",
+        snack: "Almonds & Roasted Sesame seeds bowl",
+        dinner: "Dal Makhani (with rajma) + Steamed Broccoli + Curd"
+      },
+      "Vitamin D": {
+        breakfast: "Mushroom Omelette or Sautéed Mushrooms with Tofu",
+        lunch: "Fortified Tofu Bhurji with Missi Rotis",
+        snack: "Yogurt with walnuts and pumpkin seeds",
+        dinner: "Mushroom Soup + Stir fry Broccoli & Paneer"
+      },
+      "Vitamin C": {
+        breakfast: "Sprouted Moong Chilla with Tomato Chutney",
+        lunch: "Mixed Veg Sabzi (Capsicum & Lemon) with Rotis",
+        snack: "Orange/Guava fruit bowl with Chia seeds",
+        dinner: "Tomato Soup & Sautéed Paneer with bell peppers"
+      },
+      "Vitamin A": {
+        breakfast: "Sweet Potato Hash or Carrot Oats Porridge",
+        lunch: "Spinach Roti with Pumpkin Curry & Salad",
+        snack: "Papaya Bowl or Mango slices",
+        dinner: "Carrot Ginger Soup with Stir-fried Spinach & Tofu"
+      },
+      "Vitamin B": {
+        breakfast: "Oats Porridge with Almonds & Banana",
+        lunch: "Brown Rice, Dal Tadka, Sautéed Greens & Curd",
+        snack: "Roasted Almonds & Walnut mix",
+        dinner: "Paneer Bhurji with 1 Multigrain Roti"
+      },
+      "Vitamin E": {
+        breakfast: "Almond Butter Toast or Oats with Sunflower seeds",
+        lunch: "Spinach & Avocado Salad, Multigrain Roti with Dal",
+        snack: "Handful of Peanuts & Almonds",
+        dinner: "Stir-fried Broccoli & Paneer in Olive oil"
+      },
+      "Vitamin K": {
+        breakfast: "Green Smoothie (Spinach/Banana) or Methi Chilla",
+        lunch: "Palak Khichdi with Cucumber Raita & Salad",
+        snack: "Roasted Makhana or Broccoli florets",
+        dinner: "Cabbage Stir-fry with Tofu & Lentil Soup"
+      },
+      "Potassium": {
+        breakfast: "Banana Oat Smoothie or Potato Poha",
+        lunch: "Jowar Roti with Masoor Dal & Beetroot Salad",
+        snack: "Coconut water & Citrus fruit bowl",
+        dinner: "Sweet Potato Khichdi & Greek Yogurt"
+      },
+      "Magnesium": {
+        breakfast: "Almond Oats Porridge with Pumpkin seeds",
+        lunch: "Brown Rice, Spinach Dal, Sautéed Beans & Raita",
+        snack: "Pumpkin seeds & Dark Chocolate square (70%+)",
+        dinner: "Paneer Tikka with Avocado Salad"
+      },
+      "Zinc": {
+        breakfast: "Sesame seeds Oatmeal or Chickpea Chilla",
+        lunch: "Chana Masala with Jowar Roti & Cucumber Salad",
+        snack: "Roasted Pumpkin & Sesame seeds mix",
+        dinner: "Moong Dal Soup with Sautéed Mushroom & Tofu"
+      }
+    };
+
+    const meals = [];
+    for (let day = 1; day <= 30; day++) {
+      const idxB = (day - 1) % baseBreakfast.length;
+      const idxL = (day - 1) % baseLunch.length;
+      const idxS = (day - 1) % baseSnack.length;
+      const idxD = (day - 1) % baseDinner.length;
+
+      let b = baseBreakfast[idxB];
+      let l = baseLunch[idxL];
+      let s = baseSnack[idxS];
+      let d = baseDinner[idxD];
+
+      const activeDefs = (deficiencies || []).filter(def => deficiencyMeals[def]);
+      if (activeDefs.length > 0) {
+        if (day % 2 === 1) {
+          const defIndex = Math.floor(day / 2) % activeDefs.length;
+          const selectedDef = activeDefs[defIndex];
+          const overrides = deficiencyMeals[selectedDef];
+          b = overrides.breakfast;
+          l = overrides.lunch;
+          s = overrides.snack;
+          d = overrides.dinner;
+        }
+      }
+
+      if (disorders.sugar) {
+        b = b.replace(/Idli/i, "Ragi Idli").replace(/Poha/i, "Methi Poha").replace(/Upma/i, "Millet Upma");
+        l = l.replace(/Brown Rice/i, "Millet Khichdi").replace(/Rotis/i, "Missi Rotis (Chana flour)");
+        s = s.replace(/Chikki/i, "Roasted Walnuts");
+        d = d.replace(/Khichdi/i, "Millet Khichdi").replace(/Roti/i, "Missi Roti");
+      }
+
+      if (disorders.bp) {
+        b = b + " (Low Sodium)";
+        l = l + " (No added salt)";
+        s = s + " (Unsalted)";
+        d = d + " (Low Sodium)";
+      }
+
+      if (disorders.thyroid) {
+        l = l.replace(/Cabbage/i, "Lauki").replace(/Soya/i, "Paneer");
+      }
+
+      if (age < 12) {
+        b = b + " (Kids Portion)";
+        l = l + " (Mild spices)";
+      } else if (age > 60) {
+        b = b + " (Soft texture)";
+        l = l + " (Easy to digest)";
+        d = d + " (Light dinner)";
+      }
+
+      meals.push({
+        dayNumber: day,
+        breakfast: b,
+        lunch: l,
+        snacks: s,
+        dinner: d
+      });
+    }
+
+    return meals;
+  };
+
+  const handleOpenNutritionEdit = (plan) => {
+    setSelectedNutritionPlan(plan);
+    setEditNutritionAge(plan.age || '');
+    setEditNutritionHeight(plan.height || '');
+    setEditNutritionWeight(plan.weight || '');
+    setEditNutritionBmi(plan.bmi || 0);
+    setEditNutritionAmount(plan.amount || '500');
+    setEditNutritionDeficiencies(plan.deficiencies || []);
+    setEditNutritionDisorders(plan.disorders || { sugar: false, bp: false, thyroid: false });
+    setEditNutritionOtherDiseases(plan.diseases || '');
+    setEditNutritionSymptoms(plan.symptoms || '');
+    setEditNutritionAvoid(plan.foodsToAvoid || '');
+    setEditNutritionEat(plan.foodsToEat || '');
+    setEditNutritionMeals(plan.meals || []);
+    setShowNutritionEditModal(true);
+  };
+
+  const handleRegenerateNutritionMeals = () => {
+    const ageVal = parseInt(editNutritionAge, 10) || 30;
+    const meals = generatePrefilledDiet(ageVal, editNutritionDeficiencies, editNutritionDisorders);
+    setEditNutritionMeals(meals);
+  };
+
+  const handleSaveNutritionEdit = async (e) => {
+    e.preventDefault();
+    if (!selectedNutritionPlan) return;
+    setSavingNutritionEdit(true);
+    try {
+      const planRef = doc(db, 'nutrition_plans', selectedNutritionPlan.id);
+      await updateDoc(planRef, {
+        age: Number(editNutritionAge),
+        height: Number(editNutritionHeight),
+        weight: Number(editNutritionWeight),
+        bmi: Number(editNutritionBmi),
+        amount: Number(editNutritionAmount),
+        deficiencies: editNutritionDeficiencies,
+        disorders: editNutritionDisorders,
+        diseases: editNutritionOtherDiseases,
+        symptoms: editNutritionSymptoms,
+        foodsToAvoid: editNutritionAvoid,
+        foodsToEat: editNutritionEat,
+        meals: editNutritionMeals,
+        updatedAt: serverTimestamp(),
+        updatedBy: userData?.name || userData?.email || 'Receptionist'
+      });
+      alert('Nutrition Plan updated successfully!');
+      setShowNutritionEditModal(false);
+      setSelectedNutritionPlan(null);
+    } catch (err) {
+      console.error("Error updating nutrition plan:", err);
+      alert("Failed to update nutrition plan.");
+    } finally {
+      setSavingNutritionEdit(false);
+    }
+  };
+
+  const handleOpenNutritionPay = (plan) => {
+    setSelectedNutritionPayPlan(plan);
+    setCustomFeeAmount(String(plan.amount || 500));
+    setPaymentDetails({ method: 'cash', cashAmount: '', upiAmount: '' });
+    setShowNutritionPayModal(true);
+  };
+
+  const confirmNutritionPayment = async (method, paymentId = '', splitDetails = null) => {
+    if (!selectedNutritionPayPlan) return;
+    try {
+      const isSplit = method === 'split';
+      const amountPaid = isSplit
+        ? (Number(paymentDetails.cashAmount) + Number(paymentDetails.upiAmount))
+        : Number(customFeeAmount);
+
+      const updatePayload = {
+        paymentStatus: 'paid',
+        paymentCollectedAt: new Date().toISOString(),
+        paymentMethod: method,
+        amountPaid: amountPaid,
+        paymentId: paymentId || 'NUTRITION_' + method.toUpperCase(),
+        ...(isSplit ? {
+          paymentSplitDetails: splitDetails || {
+            cash: Number(paymentDetails.cashAmount),
+            upi: Number(paymentDetails.upiAmount)
+          }
+        } : {})
+      };
+
+      const docRef = doc(db, 'nutrition_plans', selectedNutritionPayPlan.id);
+      await updateDoc(docRef, updatePayload);
+
+      // Send notification to patient app
+      const patientUid = selectedNutritionPayPlan.patientId;
+      if (patientUid && patientUid !== 'WALKIN_USER') {
+        try {
+          await addDoc(collection(db, 'notifications'), {
+            userId: patientUid,
+            title: '🥦 30-Day Diet Plan Unlocked!',
+            body: 'Your custom 30-day nutrition and diet plan is now unlocked and available in your app!',
+            type: 'diet_unlocked',
+            isRead: false,
+            createdAt: serverTimestamp()
+          });
+        } catch (notifErr) {
+          console.warn("Could not send nutrition unlock notification to patient:", notifErr);
+        }
+      }
+
+      // Record transaction
+      const targetBranchId = selectedNutritionPayPlan.branchId || userData?.branchId || 'KPHB';
+      const targetBranchName = selectedNutritionPayPlan.branchName || userData?.branchName || 'KPHB Branch';
+      const doctorName = selectedNutritionPayPlan.doctorName || 'Doctor';
+
+      if (isSplit) {
+        const cashAmt = splitDetails ? splitDetails.cash : Number(paymentDetails.cashAmount);
+        const upiAmt = splitDetails ? splitDetails.upi : Number(paymentDetails.upiAmount);
+        if (cashAmt > 0) {
+          await addDoc(collection(db, 'transactions'), {
+            type: 'nutrition',
+            patientId: selectedNutritionPayPlan.patientId,
+            patientName: selectedNutritionPayPlan.patientName,
+            amount: cashAmt,
+            method: 'cash',
+            branchId: targetBranchId,
+            branchName: targetBranchName,
+            recordedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception',
+            paymentId: 'SPLIT_LEG1_CASH',
+            doctor: doctorName,
+            timestamp: serverTimestamp()
+          });
+        }
+        if (upiAmt > 0) {
+          await addDoc(collection(db, 'transactions'), {
+            type: 'nutrition',
+            patientId: selectedNutritionPayPlan.patientId,
+            patientName: selectedNutritionPayPlan.patientName,
+            amount: upiAmt,
+            method: 'upi',
+            branchId: targetBranchId,
+            branchName: targetBranchName,
+            recordedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception',
+            paymentId: 'SPLIT_LEG2_UPI',
+            doctor: doctorName,
+            timestamp: serverTimestamp()
+          });
+        }
+      } else {
+        await addDoc(collection(db, 'transactions'), {
+          type: 'nutrition',
+          patientId: selectedNutritionPayPlan.patientId,
+          patientName: selectedNutritionPayPlan.patientName,
+          amount: amountPaid,
+          method: method,
+          branchId: targetBranchId,
+          branchName: targetBranchName,
+          recordedBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception',
+          paymentId: paymentId || '',
+          doctor: doctorName,
+          timestamp: serverTimestamp()
+        });
+      }
+
+      // Send payment receipt notification
+      try {
+        await addDoc(collection(db, 'notifications'), {
+          userId: selectedNutritionPayPlan.patientId,
+          title: '🥦 Nutrition Plan Unlocked!',
+          body: `Payment of ₹${amountPaid} has been collected successfully via ${method.toUpperCase()}. Your custom 30-day diet plan is now active!`,
+          type: 'nutrition_unlocked',
+          isRead: false,
+          createdAt: serverTimestamp()
+        });
+      } catch (err) {
+        console.warn("Could not send nutrition unlock notification:", err);
+      }
+
+      alert('Nutrition Payment collected successfully!');
+      generateNutritionPaymentInvoice({
+        ...selectedNutritionPayPlan,
+        paymentMethod: method,
+        paymentSplitDetails: splitDetails || {
+          cash: Number(paymentDetails.cashAmount),
+          upi: Number(paymentDetails.upiAmount)
+        }
+      });
+      setShowNutritionPayModal(false);
+      setSelectedNutritionPayPlan(null);
+    } catch (e) {
+      console.error("Error confirming nutrition payment:", e);
+      alert("Failed to confirm nutrition payment.");
+    }
+  };
+
+  const handleCollectNutritionPayment = async (e) => {
+    e.preventDefault();
+    if (paymentDetails.method === 'split') {
+      const totalSplit = Number(paymentDetails.cashAmount) + Number(paymentDetails.upiAmount);
+      if (totalSplit !== Number(customFeeAmount)) {
+        alert(`Split amounts (₹${totalSplit}) must equal the total fee (₹${customFeeAmount})`);
+        return;
+      }
+    }
+    await confirmNutritionPayment(paymentDetails.method);
+  };
+
+  const handleLockGeneralAmount = async () => {
+    if (!selectedBill) return;
+    try {
+      const collectionName = selectedBill.source === 'appointments' ? 'appointments' : 'patients';
+      const totalAmt = (includeConsultation ? Number(consultationFee) : 0) + 
+                       (includeMedicine ? Number(medicineFee) : 0) + 
+                       (includeDiet ? Number(dietFee) : 0);
+      
+      await updateDoc(doc(db, collectionName, selectedBill.id), {
+        amountLocked: true,
+        consultationFee: includeConsultation ? Number(consultationFee) : 0,
+        medicineFeeRequested: includeMedicine ? Number(medicineFee) : 0,
+        paymentAmount: totalAmt,
+        updatedAt: serverTimestamp()
+      });
+      alert('Billing amount locked successfully!');
+    } catch (err) {
+      alert('Failed to lock billing amount: ' + err.message);
+    }
+  };
+
+  const handleLockNutritionAmount = async () => {
+    if (!selectedNutritionPayPlan) return;
+    try {
+      await updateDoc(doc(db, 'nutrition_plans', selectedNutritionPayPlan.id), {
+        amountLocked: true,
+        amount: Number(customFeeAmount),
+        updatedAt: serverTimestamp()
+      });
+      alert('Nutrition billing amount locked successfully!');
+    } catch (err) {
+      alert('Failed to lock nutrition amount: ' + err.message);
+    }
+  };
+
+  const handleSubmitAmountChangeRequest = async () => {
+    const isNutrition = !!selectedNutritionPayPlan;
+    const targetDoc = isNutrition ? selectedNutritionPayPlan : selectedBill;
+    if (!targetDoc) return;
+    
+    const proposedVal = Number(proposedNewAmount);
+    if (!proposedVal || proposedVal <= 0) {
+      alert('Please enter a valid proposed amount.');
+      return;
+    }
+    if (!amountRequestReason.trim()) {
+      alert('Please enter a reason for the amount change request.');
+      return;
+    }
+    
+    setIsSubmittingAmountRequest(true);
+    try {
+      const currentAmt = isNutrition ? Number(targetDoc.amount) : Number(customFeeAmount);
+      
+      await addDoc(collection(db, 'hr_amount_requests'), {
+        targetId: targetDoc.id,
+        targetCollection: isNutrition ? 'nutrition_plans' : (targetDoc.source === 'appointments' ? 'appointments' : 'patients'),
+        patientName: isNutrition ? targetDoc.patientName : targetDoc.fullName,
+        patientPhone: isNutrition ? targetDoc.patientPhone : targetDoc.phone,
+        branchId: targetDoc.branchId || userData?.branchId || 'KPHB',
+        branchName: targetDoc.branchName || userData?.branchName || 'KPHB Branch',
+        currentAmount: currentAmt,
+        proposedAmount: proposedVal,
+        reason: amountRequestReason,
+        status: 'pending',
+        requestedBy: userData?.name || 'Receptionist',
+        requestedAt: serverTimestamp()
+      });
+      
+      alert('Amount change request submitted to HR successfully!');
+      setProposedNewAmount('');
+      setAmountRequestReason('');
+    } catch (err) {
+      console.error('Error submitting HR request:', err);
+      alert('Failed to submit request: ' + err.message);
+    } finally {
+      setIsSubmittingAmountRequest(false);
+    }
+  };
+
+  const cleanupExpiredDietPDFs = async () => {
+    try {
+      const todayISO = new Date().toISOString();
+      const qExpired = query(
+        collection(db, 'nutrition_plans'),
+        where('pdfDeleteAt', '<=', todayISO)
+      );
+      const snap = await getDocs(qExpired);
+      if (snap.empty) return;
+      
+      const { deleteObject } = await import('firebase/storage');
+      
+      for (const docSnap of snap.docs) {
+        const plan = docSnap.data();
+        if (plan.pdfUrl) {
+          try {
+            const fileRef = ref(storage, `diet_plans/${docSnap.id}.pdf`);
+            await deleteObject(fileRef);
+          } catch (storageErr) {
+            console.warn('Storage file deletion failed or already deleted:', storageErr);
+          }
+        }
+        await updateDoc(doc(db, 'nutrition_plans', docSnap.id), {
+          pdfUrl: null,
+          pdfDeleteAt: null,
+          pdfDeleted: true,
+          updatedAt: serverTimestamp()
+        });
+      }
+      console.log(`Cleaned up ${snap.size} expired diet plan PDFs.`);
+    } catch (err) {
+      console.error('Error cleaning up expired PDFs:', err);
+    }
+  };
+
+  const handleGenerateAndShareDietPDF = async (plan) => {
+    if (!plan) return;
+    
+    if (plan.pdfUrl) {
+      try {
+        await navigator.clipboard.writeText(plan.pdfUrl);
+        alert("Diet PDF Link copied to clipboard!");
+      } catch (err) {
+        window.prompt("Copy Diet PDF URL:", plan.pdfUrl);
+      }
+      
+      const shareMsg = `Dear ${plan.patientName}, you can view and download your customized 30-Day Diet Plan PDF here: ${plan.pdfUrl}`;
+      const waUrl = `https://wa.me/91${(plan.patientPhone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(shareMsg)}`;
+      window.open(waUrl, '_blank');
+      return;
+    }
+
+    setGeneratingPdfId(plan.id);
+    try {
+      const html2pdf = await loadHtml2Pdf();
+
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename: `diet_plan_${plan.id}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2, useCORS: true },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+      };
+
+      const container = document.createElement('div');
+      container.style.position = 'absolute';
+      container.style.left = '-9999px';
+      container.style.top = '-9999px';
+      container.style.width = '790px';
+
+      const now = new Date();
+      const genDate = now.toLocaleDateString('en-GB');
+      const genTime = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      container.innerHTML = `
+        <div style="font-family: Arial, sans-serif; color: #000; padding: 20px; line-height: 1.4; background-color: #fff;">
+          <div style="border: 3px solid #000; padding: 15px; margin-bottom: 20px;">
+            <table style="width: 100%; border-collapse: collapse;">
+              <tr>
+                <td style="font-size: 22px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px; color: #000;">
+                  SPIRITUAL HOMEOPATHY
+                </td>
+                <td style="text-align: right; font-size: 11px; font-weight: bold; color: #000; line-height: 1.6;">
+                  <div>BRANCH: ${(plan.branchName || 'Nallagandla Branch').toUpperCase()}</div>
+                  <div>☎ CONTACT: 9030 176 176</div>
+                  <div>GENERATED: ${genDate} at ${genTime}</div>
+                </td>
+              </tr>
+            </table>
+          </div>
+
+          <div style="border: 2px solid #000; padding: 12px; margin-bottom: 20px;">
+            <h3 style="margin: 0 0 10px 0; text-transform: uppercase; font-size: 13px; font-weight: bold; border-bottom: 2px solid #000; padding-bottom: 4px; color: #000;">
+              PATIENT PROFILE & VITALS
+            </h3>
+            <table style="width: 100%; border-collapse: collapse; font-size: 12px; color: #000;">
+              <tr>
+                <td style="padding: 4px 0; width: 50%;"><strong>Patient Name:</strong> ${plan.patientName}</td>
+                <td style="padding: 4px 0; width: 50%;"><strong>Contact Number:</strong> +91 ${plan.patientPhone || 'N/A'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0;"><strong>Age:</strong> ${plan.age} Years</td>
+                <td style="padding: 4px 0;"><strong>Vitals:</strong> Ht: ${plan.height} cm | Wt: ${plan.weight} kg | BMI: ${plan.bmi}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0;"><strong>Prescribed By:</strong> Dr. ${plan.doctorName}</td>
+                <td style="padding: 4px 0;"><strong>Deficiencies:</strong> ${plan.deficiencies?.join(', ') || 'None'}</td>
+              </tr>
+              <tr>
+                <td style="padding: 4px 0;" colspan="2"><strong>Health Disorders:</strong> ${[plan.disorders?.sugar ? 'Diabetes' : '', plan.disorders?.bp ? 'BP' : '', plan.disorders?.thyroid ? 'Thyroid' : ''].filter(Boolean).join(', ') || 'None'}</td>
+              </tr>
+            </table>
+          </div>
+
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px;">
+            <div style="border: 2px solid #000; padding: 12px;">
+              <h3 style="margin: 0 0 8px 0; font-size: 12px; font-weight: bold; color: #000; border-bottom: 1.5px solid #000; padding-bottom: 4px; text-transform: uppercase;">
+                ❌ FOODS TO AVOID
+              </h3>
+              <div style="font-size: 11px; color: #000; white-space: pre-line; font-weight: bold;">
+                ${plan.foodsToAvoid || 'None specified.'}
+              </div>
+            </div>
+            <div style="border: 2px solid #000; padding: 12px;">
+              <h3 style="margin: 0 0 8px 0; font-size: 12px; font-weight: bold; color: #000; border-bottom: 1.5px solid #000; padding-bottom: 4px; text-transform: uppercase;">
+                ✔️ FOODS TO EAT
+              </h3>
+              <div style="font-size: 11px; color: #000; white-space: pre-line; font-weight: bold;">
+                ${plan.foodsToEat || 'None specified.'}
+              </div>
+            </div>
+          </div>
+
+          <div style="border: 2px solid #000; margin-bottom: 15px;">
+            <h3 style="margin: 8px; font-size: 13px; font-weight: bold; text-align: center; text-transform: uppercase; color: #000;">
+              30-DAY CUSTOMIZED DIET SCHEDULE
+            </h3>
+          </div>
+
+          <table style="width: 100%; border-collapse: collapse; border: 2px solid #000; font-size: 11px; color: #000;">
+            <thead>
+              <tr style="background-color: #f2f2f2;">
+                <th style="border: 2px solid #000; padding: 6px; font-weight: bold; width: 8%; text-align: center;">Day</th>
+                <th style="border: 2px solid #000; padding: 6px; font-weight: bold; width: 23%;">Breakfast (Morning)</th>
+                <th style="border: 2px solid #000; padding: 6px; font-weight: bold; width: 23%;">Lunch (Afternoon)</th>
+                <th style="border: 2px solid #000; padding: 6px; font-weight: bold; width: 23%;">Snacks (Evening)</th>
+                <th style="border: 2px solid #000; padding: 6px; font-weight: bold; width: 23%;">Dinner (Night)</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${(plan.meals || []).map(m => `
+                <tr style="page-break-inside: avoid;">
+                  <td style="border: 2px solid #000; padding: 8px; font-weight: bold; text-align: center; background-color: #fafafa;">${m.dayNumber}</td>
+                  <td style="border: 2px solid #000; padding: 8px; font-weight: bold; vertical-align: top; white-space: pre-line;">${m.breakfast || '–'}</td>
+                  <td style="border: 2px solid #000; padding: 8px; font-weight: bold; vertical-align: top; white-space: pre-line;">${m.lunch || '–'}</td>
+                  <td style="border: 2px solid #000; padding: 8px; font-weight: bold; vertical-align: top; white-space: pre-line;">${m.snacks || '–'}</td>
+                  <td style="border: 2px solid #000; padding: 8px; font-weight: bold; vertical-align: top; white-space: pre-line;">${m.dinner || '–'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+
+      document.body.appendChild(container);
+      const pdfBlob = await html2pdf().from(container).set(opt).output('blob');
+      document.body.removeChild(container);
+
+      const storageRef = ref(storage, `diet_plans/${plan.id}.pdf`);
+      const uploadSnap = await uploadBytes(storageRef, pdfBlob);
+      const downloadUrl = await getDownloadURL(uploadSnap.ref);
+
+      const deleteAt = new Date();
+      deleteAt.setMonth(deleteAt.getMonth() + 2);
+
+      await updateDoc(doc(db, 'nutrition_plans', plan.id), {
+        pdfUrl: downloadUrl,
+        pdfCreatedAt: new Date().toISOString(),
+        pdfDeleteAt: deleteAt.toISOString(),
+        updatedAt: serverTimestamp()
+      });
+
+      try {
+        await navigator.clipboard.writeText(downloadUrl);
+        alert("Diet PDF generated, saved to Firebase and link copied to clipboard!");
+      } catch (clipErr) {
+        window.prompt("Diet PDF URL generated:", downloadUrl);
+      }
+
+      const shareMsg = `Dear ${plan.patientName}, you can view and download your customized 30-Day Diet Plan PDF here: ${downloadUrl}`;
+      const waUrl = `https://wa.me/91${(plan.patientPhone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(shareMsg)}`;
+      window.open(waUrl, '_blank');
+
+    } catch (err) {
+      console.error("PDF generation/upload error:", err);
+      alert("Failed to generate/save Diet Plan PDF: " + err.message);
+    } finally {
+      setGeneratingPdfId(null);
+    }
+  };
+
+  const handleCompleteVisit = async (bill) => {
+    try {
+      const collectionName = bill.source === 'appointments' ? 'appointments' : 'patients';
+      await updateDoc(doc(db, collectionName, bill.id), {
+        status: 'done',
+        updatedAt: serverTimestamp()
+      });
+      alert('Visit completed successfully!');
+      fetchData();
+    } catch (e) {
+      alert('Failed to complete visit: ' + e.message);
     }
   };
 
@@ -2159,13 +5101,61 @@ const ReceptionDashboard = () => {
   const startIndex = (patientsCurrentPage - 1) * patientsPerPage;
   const paginatedPatients = filteredPatients.slice(startIndex, startIndex + patientsPerPage);
 
+  const isPaid = selectedBill?.paymentStatus === 'paid';
+  const isUnlocked = unlockRequest?.status === 'approved';
+  const showBlockMessage = isPaid && !isUnlocked;
+
   return (
     <div className="app-container">
       <aside className={`sidebar ${isCollapsed ? 'collapsed' : ''}`}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '16px', borderBottom: '1px solid rgba(0,0,0,0.1)' }}>
-          <img src={logo} alt="Logo" style={{ height: '40px' }} />
-          {!isCollapsed && <span style={{ color: 'var(--primary-color)', fontWeight: '700', fontSize: '0.9rem' }}>SPH Receptionist</span>}
+        <div style={{
+          display: 'flex',
+          flexDirection: isCollapsed ? 'column' : 'row',
+          alignItems: 'center',
+          justifyContent: isCollapsed ? 'center' : 'space-between',
+          gap: '8px',
+          padding: isCollapsed ? '16px 8px 12px 8px' : '16px 16px 12px 16px',
+          margin: isCollapsed ? '-16px -8px 0 -8px' : '-16px -16px 0 -16px',
+          backgroundColor: '#ffffff',
+          borderBottom: '1px solid rgba(0, 0, 0, 0.1)',
+          width: 'calc(100% + ' + (isCollapsed ? '16px' : '32px') + ')',
+          transition: 'all 0.3s ease'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: 1, minWidth: 0 }}>
+            <img src={logo} alt="Logo" style={{ height: isCollapsed ? '35px' : '45px', transition: 'all 0.3s ease' }} />
+            {!isCollapsed && (
+              <span style={{
+                color: 'var(--primary-color)',
+                fontWeight: '700',
+                fontSize: '0.85rem',
+                lineHeight: '1.2',
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
+                display: 'block'
+              }}>
+                Spiritual Homeo Clinic
+              </span>
+            )}
+          </div>
+          <button
+            onClick={toggleSidebar}
+            className="sidebar-toggle-btn"
+            style={{
+              border: 'none',
+              background: 'transparent',
+              cursor: 'pointer',
+              padding: '6px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center'
+            }}
+          >
+            {isCollapsed ? <ChevronRight size={20} color="var(--primary-color)" /> : <ChevronLeft size={20} color="var(--primary-color)" />}
+          </button>
         </div>
+        <p className="sidebar-text" style={{ color: 'rgba(255, 255, 255, 0.8)', fontSize: '0.75rem', fontWeight: 700, textAlign: 'center', marginTop: '-12px' }}>
+          Receptionist Portal
+        </p>
         <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, marginTop: '20px' }}>
           <button onClick={() => handleSidebarTabClick('dashboard')} className={`sidebar-btn ${activeTab === 'dashboard' ? 'active' : ''}`}>
             <BookOpen size={16} /> <span className="sidebar-text">Dashboard</span>
@@ -2202,6 +5192,14 @@ const ReceptionDashboard = () => {
             <Clock size={16} />
             <span className="sidebar-text">Follow-ups</span>
           </button>
+          <button onClick={() => handleSidebarTabClick('noshow')} className={`sidebar-btn ${activeTab === 'noshow' ? 'active' : ''}`}>
+            <CalendarClock size={16} />
+            <span className="sidebar-text">Doctor No Show</span>
+          </button>
+          <button onClick={() => handleSidebarTabClick('media-manager')} className={`sidebar-btn ${activeTab === 'media-manager' ? 'active' : ''}`}>
+            <Video size={16} />
+            <span className="sidebar-text">Media Manager</span>
+          </button>
         </nav>
         <button onClick={handleLogout} className="sidebar-btn" style={{ marginTop: 'auto', color: '#fca5a5' }}>
           <LogOut size={16} /> <span className="sidebar-text">Sign Out</span>
@@ -2231,13 +5229,15 @@ const ReceptionDashboard = () => {
           appointments.forEach(appt => {
             if (!matchBranch(appt)) return;
 
-            const apptDateStr = normalizeDateToYYYYMMDD(appt.date || appt.dateString);
-            const isBooked = !appt.checkedInAt && appt.status !== 'cancelled' && appt.status !== 'completed' && appt.status !== 'done';
+            const apptDateStr = normalizeDateToYYYYMMDD(appt.dateString || appt.date);
+            const isBooked = !appt.checkedInAt && appt.status !== 'cancelled';
             if (isBooked) {
+              const statusLower = (appt.status || 'booked').toLowerCase();
+              const displayStatus = statusLower === 'pending' ? 'booked' : statusLower;
               unifiedList.push({
                 id: appt.id,
                 source: 'appointments',
-                type: 'booked',
+                type: displayStatus,
                 fullName: appt.patientName,
                 phone: appt.phone || appt.patientPhone || 'N/A',
                 email: appt.email || '',
@@ -2245,8 +5245,10 @@ const ReceptionDashboard = () => {
                 timeSlot: appt.timeSlot || 'N/A',
                 doctor: appt.doctorName,
                 complaint: appt.subject || appt.symptoms || 'N/A',
-                status: 'booked',
+                status: displayStatus,
                 paymentStatus: appt.paymentStatus || 'pending',
+                packageId: appt.packageId || '',
+                isOnline: true,
                 raw: appt
               });
             }
@@ -2272,6 +5274,9 @@ const ReceptionDashboard = () => {
               status: statusLower, // 'waiting', 'in-consultation', 'completed', 'done'
               paymentStatus: p.paymentStatus || 'pending',
               registrationId: p.registrationId || 'N/A',
+              _type: p._type || '',
+              packageId: p.packageId || '',
+              isOnline: p.source === 'appointments' || p.source === 'UserApp' || p.source === 'Patient App' || p.source === 'Online' || p._type === 'online',
               raw: p
             });
           });
@@ -2279,7 +5284,9 @@ const ReceptionDashboard = () => {
           // Apply Date Filters
           const dateFilteredList = unifiedList.filter(item => {
             if (dateFilter === 'today') {
-              return item.date === todayStr;
+              const yesterdayObj = new Date(localToday.getTime() - 24 * 60 * 60 * 1000);
+              const yesterdayStr = `${yesterdayObj.getFullYear()}-${String(yesterdayObj.getMonth() + 1).padStart(2, '0')}-${String(yesterdayObj.getDate()).padStart(2, '0')}`;
+              return item.date === todayStr || item.date === yesterdayStr;
             } else if (dateFilter === 'tomorrow') {
               return item.date === tomorrowStr;
             } else if (dateFilter === 'upcoming') {
@@ -2291,20 +5298,25 @@ const ReceptionDashboard = () => {
           });
 
           // Sort unified list chronologically, but respect queueOrder if defined
-          dateFilteredList.sort((a, b) => {
+           dateFilteredList.sort((a, b) => {
             if (a.date !== b.date) {
               return a.date.localeCompare(b.date);
             }
-            if (a.doctor !== b.doctor) {
-              return a.doctor.localeCompare(b.doctor);
-            }
-            const order = { 'in-consultation': 1, 'waiting': 2, 'booked': 2, 'completed': 3, 'done': 3 };
-            const statusDiff = (order[a.status] || 9) - (order[b.status] || 9);
-            if (statusDiff !== 0) return statusDiff;
 
+            // Group by Doctor first so the queues are distinct and sequentially ordered
+            const docA = a.doctor || '';
+            const docB = b.doctor || '';
+            const docDiff = docA.localeCompare(docB);
+            if (docDiff !== 0) return docDiff;
+
+            // Then by queueOrder (Q number)
             const qA = typeof a.raw?.queueOrder === 'number' ? a.raw.queueOrder : Infinity;
             const qB = typeof b.raw?.queueOrder === 'number' ? b.raw.queueOrder : Infinity;
             if (qA !== qB) return qA - qB;
+
+            const order = { 'in-consultation': 1, 'waiting': 2, 'booked': 2, 'completed': 3, 'done': 3 };
+            const statusDiff = (order[a.status] || 9) - (order[b.status] || 9);
+            if (statusDiff !== 0) return statusDiff;
 
             const tA = parseTimeStr(a.timeSlot);
             const tB = parseTimeStr(b.timeSlot);
@@ -2318,14 +5330,14 @@ const ReceptionDashboard = () => {
           // Apply Status Filters
           const finalFilteredList = dateFilteredList.filter(item => {
             if (statusFilter === 'upcoming') return ['booked', 'waiting', 'in-consultation'].includes(item.status);
-            if (statusFilter === 'awaiting-payment') return item.status === 'completed';
+            if (statusFilter === 'awaiting-payment') return item.status === 'completed' && item.status !== 'done';
             if (statusFilter === 'completed') return item.status === 'done';
             return true;
           });
 
           // Status-specific counts under the selected date scope
           const upcomingCount = dateFilteredList.filter(item => ['booked', 'waiting', 'in-consultation'].includes(item.status)).length;
-          const awaitingPaymentCount = dateFilteredList.filter(item => item.status === 'completed').length;
+          const awaitingPaymentCount = dateFilteredList.filter(item => item.status === 'completed' && item.status !== 'done').length;
           const completedCount = dateFilteredList.filter(item => item.status === 'done').length;
 
           return (
@@ -2536,69 +5548,7 @@ const ReceptionDashboard = () => {
                         return (
                           <tr
                             key={`${item.source}-${item.id}`}
-                            draggable={isActive}
-                            onDragStart={(e) => {
-                              if (isActive) {
-                                setDraggedItem(item);
-                                e.dataTransfer.effectAllowed = 'move';
-                              }
-                            }}
-                            onDragOver={(e) => {
-                              if (isActive && draggedItem && draggedItem.id !== item.id && draggedItem.doctor === item.doctor && normalizeBranch(draggedItem.raw?.branchId || draggedItem.raw?.branchName) === normalizeBranch(item.raw?.branchId || item.raw?.branchName)) {
-                                e.preventDefault();
-                                e.dataTransfer.dropEffect = 'move';
-                              }
-                            }}
-                            onDrop={async (e) => {
-                              e.preventDefault();
-                              if (!draggedItem || draggedItem.id === item.id) return;
-
-                              // Filter active patients for doctor/branch to determine new order
-                              const activePatients = unifiedList.filter(p =>
-                                p.doctor === draggedItem.doctor &&
-                                normalizeBranch(p.raw?.branchId || p.raw?.branchName) === normalizeBranch(draggedItem.raw?.branchId || draggedItem.raw?.branchName) &&
-                                (p.status === 'waiting' || p.status === 'booked' || p.status === 'in-consultation' || p.status === 'pending')
-                              );
-
-                              activePatients.sort((x, y) => {
-                                const qX = typeof x.raw?.queueOrder === 'number' ? x.raw.queueOrder : Infinity;
-                                const qY = typeof y.raw?.queueOrder === 'number' ? y.raw.queueOrder : Infinity;
-                                if (qX !== qY) return qX - qY;
-
-                                const tX = parseTimeStr(x.timeSlot);
-                                const tY = parseTimeStr(y.timeSlot);
-                                if (tX !== tY) return tX - tY;
-
-                                const timeX = x.raw?.createdAt?.toDate ? x.raw.createdAt.toDate().getTime() : (x.raw?.createdAt ? new Date(x.raw.createdAt).getTime() : 0);
-                                const timeY = y.raw?.createdAt?.toDate ? y.raw.createdAt.toDate().getTime() : (y.raw?.createdAt ? new Date(y.raw.createdAt).getTime() : 0);
-                                return timeX - timeY;
-                              });
-
-                              const currentIndex = activePatients.findIndex(p => p.id === draggedItem.id);
-                              const targetIndex = activePatients.findIndex(p => p.id === item.id);
-                              if (currentIndex === -1 || targetIndex === -1) return;
-
-                              try {
-                                const updatedPatients = [...activePatients];
-                                const [removed] = updatedPatients.splice(currentIndex, 1);
-                                updatedPatients.splice(targetIndex, 0, removed);
-
-                                const batchUpdates = updatedPatients.map((p, idx) => {
-                                  const ref = doc(db, p.source === 'appointments' ? 'appointments' : 'patients', p.id);
-                                  return updateDoc(ref, { queueOrder: idx });
-                                });
-
-                                await Promise.all(batchUpdates);
-                                setDraggedItem(null);
-                              } catch (err) {
-                                console.error("Error updating queueOrder on drop:", err);
-                              }
-                            }}
-                            onDragEnd={() => setDraggedItem(null)}
                             style={{
-                              opacity: isDragging ? 0.4 : 1,
-                              cursor: isActive ? 'grab' : 'default',
-                              backgroundColor: isDragging ? '#f1f5f9' : 'transparent',
                               transition: 'all 0.2s ease'
                             }}
                           >
@@ -2660,10 +5610,37 @@ const ReceptionDashboard = () => {
                                     fontWeight: '600',
                                     cursor: 'pointer',
                                     padding: 0,
-                                    textAlign: 'left'
+                                    textAlign: 'left',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px'
                                   }}
                                 >
-                                  {item.fullName}
+                                  <span>{item.fullName}</span>
+                                  {(item.isOnline || item.source === 'appointments' || item._type === 'online' || item.source === 'UserApp' || item.raw?.source === 'appointments' || item.raw?.source === 'UserApp' || item.raw?.source === 'Patient App') && (
+                                    <span style={{
+                                      fontSize: '9px',
+                                      background: '#f5f3ff',
+                                      color: '#7c3aed',
+                                      border: '1px solid #ddd6fe',
+                                      padding: '1px 4px',
+                                      borderRadius: '4px',
+                                      textDecoration: 'none',
+                                      display: 'inline-block'
+                                    }}>APP</span>
+                                  )}
+                                  {(item.packageId || (item.phone && activePackageMap.has(item.phone.replace(/\D/g, '').slice(-10)))) && (
+                                    <span style={{
+                                      fontSize: '9px',
+                                      background: '#ecfdf5',
+                                      color: '#059669',
+                                      border: '1px solid #a7f3d0',
+                                      padding: '1px 4px',
+                                      borderRadius: '4px',
+                                      textDecoration: 'none',
+                                      display: 'inline-block'
+                                    }}>PKG</span>
+                                  )}
                                 </button>
                               </div>
                               {item.registrationId && item.registrationId !== 'N/A' && (
@@ -2711,6 +5688,27 @@ const ReceptionDashboard = () => {
                                   </svg>
                                 </button>
 
+                                {/* Delete Icon Button */}
+                                <button
+                                  onClick={() => handleDeleteAppointment(item)}
+                                  title="Delete Appointment"
+                                  style={{
+                                    width: '32px',
+                                    height: '32px',
+                                    borderRadius: '50%',
+                                    border: '1.5px solid var(--danger)',
+                                    background: 'rgba(239,68,68,0.07)',
+                                    color: 'var(--danger)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: 'pointer',
+                                    flexShrink: 0
+                                  }}
+                                >
+                                  <Trash2 size={15} />
+                                </button>
+
                                 {/* Reschedule Icon Button */}
                                 {(item.status !== 'completed' && item.status !== 'done') && (
                                   <button
@@ -2734,11 +5732,170 @@ const ReceptionDashboard = () => {
                                   </button>
                                 )}
 
-                                {/* Payment Status */}
-                                {item.paymentStatus === 'paid' && (
-                                  <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '700' }}>
-                                    ✓ Paid
-                                  </span>
+                                {/* Up / Down Reordering Buttons */}
+                                {isActive && (() => {
+                                  const activePatients = dateFilteredList.filter(p =>
+                                    p.doctor === item.doctor &&
+                                    normalizeBranch(p.raw?.branchId || p.raw?.branchName) === normalizeBranch(item.raw?.branchId || item.raw?.branchName) &&
+                                    (p.status === 'waiting' || p.status === 'booked' || p.status === 'in-consultation' || p.status === 'pending')
+                                  );
+                                  activePatients.sort((x, y) => {
+                                    const qX = typeof x.raw?.queueOrder === 'number' ? x.raw.queueOrder : Infinity;
+                                    const qY = typeof y.raw?.queueOrder === 'number' ? y.raw.queueOrder : Infinity;
+                                    if (qX !== qY) return qX - qY;
+                                    const tX = parseTimeStr(x.timeSlot);
+                                    const tY = parseTimeStr(y.timeSlot);
+                                    if (tX !== tY) return tX - tY;
+                                    const timeX = x.raw?.createdAt?.toDate ? x.raw.createdAt.toDate().getTime() : (x.raw?.createdAt ? new Date(x.raw.createdAt).getTime() : 0);
+                                    const timeY = y.raw?.createdAt?.toDate ? y.raw.createdAt.toDate().getTime() : (y.raw?.createdAt ? new Date(y.raw.createdAt).getTime() : 0);
+                                    return timeX - timeY;
+                                  });
+                                  const idx = activePatients.findIndex(p => p.id === item.id);
+                                  const isFirst = idx <= 0;
+                                  const isLast = idx === -1 || idx === activePatients.length - 1;
+
+                                  return (
+                                    <>
+                                      <button
+                                        onClick={() => !isFirst && handleMoveQueue(item, 'up', dateFilteredList)}
+                                        disabled={isFirst}
+                                        title="Move Up"
+                                        style={{
+                                          width: '32px',
+                                          height: '32px',
+                                          borderRadius: '50%',
+                                          border: isFirst ? '1.5px solid var(--border-color)' : '1.5px solid var(--primary-color)',
+                                          background: isFirst ? 'rgba(0,0,0,0.02)' : 'rgba(37,142,200,0.07)',
+                                          color: isFirst ? 'var(--text-muted)' : 'var(--primary-color)',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          cursor: isFirst ? 'not-allowed' : 'pointer',
+                                          flexShrink: 0,
+                                          opacity: isFirst ? 0.5 : 1
+                                        }}
+                                      >
+                                        <ArrowUp size={15} />
+                                      </button>
+                                      <button
+                                        onClick={() => !isLast && handleMoveQueue(item, 'down', dateFilteredList)}
+                                        disabled={isLast}
+                                        title="Move Down"
+                                        style={{
+                                          width: '32px',
+                                          height: '32px',
+                                          borderRadius: '50%',
+                                          border: isLast ? '1.5px solid var(--border-color)' : '1.5px solid var(--primary-color)',
+                                          background: isLast ? 'rgba(0,0,0,0.02)' : 'rgba(37,142,200,0.07)',
+                                          color: isLast ? 'var(--text-muted)' : 'var(--primary-color)',
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          justifyContent: 'center',
+                                          cursor: isLast ? 'not-allowed' : 'pointer',
+                                          flexShrink: 0,
+                                          opacity: isLast ? 0.5 : 1
+                                        }}
+                                      >
+                                        <ArrowDown size={15} />
+                                      </button>
+                                    </>
+                                  );
+                                })()}
+
+
+                                {/* Payment Status / Invoice Sharing */}
+                                {item.paymentStatus === 'paid' ? (
+                                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                                    <span style={{ fontSize: '11px', color: '#10b981', fontWeight: '700', marginRight: '4px' }}>
+                                      ✓ Paid
+                                    </span>
+                                    {/* Print/Download Invoice Icon Button */}
+                                    <button
+                                      onClick={() => {
+                                        const amountPaid = item.raw?.amountPaid || item.raw?.paymentAmount || item.raw?.requestedAmount || item.paymentAmount || 600;
+                                        const method = item.raw?.paymentMethod || item.paymentMethod || 'online';
+                                        const isSplit = method === 'split';
+                                        const splitDetails = item.raw?.paymentSplitDetails || null;
+
+                                        generatePaymentInvoice({
+                                          patientName: item.fullName || 'Patient',
+                                          phone: item.phone || 'N/A',
+                                          doctor: item.doctor || 'General Doctor',
+                                          branch: item.raw?.branchName || userData?.branchName || 'Clinic',
+                                          date: item.date || new Date().toLocaleDateString('en-GB'),
+                                          timeSlot: item.timeSlot || 'N/A',
+                                          amountPaid,
+                                          method,
+                                          paymentId: item.raw?.paymentId || '',
+                                          isSplit,
+                                          splitDetails
+                                        });
+                                      }}
+                                      title="Print Receipt"
+                                      style={{
+                                        width: '32px',
+                                        height: '32px',
+                                        borderRadius: '50%',
+                                        border: '1.5px solid var(--secondary-color)',
+                                        background: 'rgba(37, 142, 200, 0.07)',
+                                        color: 'var(--secondary-color)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer',
+                                        flexShrink: 0
+                                      }}
+                                    >
+                                      <FileText size={15} />
+                                    </button>
+
+                                    {/* WhatsApp Share Invoice Button */}
+                                    <button
+                                      onClick={() => handleShareReceiptWhatsApp(item.raw || item)}
+                                      title="Share Receipt on WhatsApp"
+                                      style={{
+                                        width: '32px',
+                                        height: '32px',
+                                        borderRadius: '50%',
+                                        border: '1.5px solid #25d366',
+                                        background: 'rgba(37,211,102,0.07)',
+                                        color: '#25d366',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer',
+                                        flexShrink: 0
+                                      }}
+                                    >
+                                      <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+                                        <path d="M12.031 2C6.49 2 2 6.49 2 12.03c0 1.768.46 3.491 1.335 5.015L2 22l5.13-1.348a9.98 9.98 0 0 0 4.901 1.28c5.54 0 10.03-4.49 10.03-10.03C22.062 6.49 17.571 2 12.031 2zm6.182 14.18c-.272.766-1.356 1.394-1.922 1.49-.49.082-.99.04-2.884-.716-2.42-.968-3.958-3.414-4.08-3.576-.118-.162-.962-1.282-.962-2.444 0-1.162.612-1.73.83-1.964.218-.236.478-.294.636-.294.158 0 .316.002.454.008.146.006.342-.056.536.41.2.48.682 1.662.742 1.782.06.12.1.258.02.418-.08.16-.178.272-.294.408-.118.136-.248.304-.354.408-.12.118-.244.246-.104.484.14.238.622 1.026 1.334 1.66.92.818 1.694 1.07 1.932 1.19.238.12.378.102.518-.058.14-.16.6-1.012.76-1.356.16-.344.318-.288.536-.208.218.08 1.382.652 1.62.77.238.118.396.176.456.276.06.1.06.58-.212 1.346z" />
+                                      </svg>
+                                    </button>
+
+                                    {/* Complete Visit button */}
+                                    {item.status === 'completed' && (
+                                      <button
+                                        onClick={() => handleCompleteVisit(item)}
+                                        className="btn-primary"
+                                        style={{ padding: '6px 12px', fontSize: '11px', borderRadius: '6px', fontWeight: '600', backgroundColor: '#10b981', border: '1px solid #10b981', marginLeft: '6px' }}
+                                      >
+                                        Complete Visit
+                                      </button>
+                                    )}
+                                  </div>
+                                ) : (
+                                  item.status === 'completed' && (
+                                    <button
+                                      onClick={() => {
+                                        setSelectedBill({ ...item, source: item.source });
+                                        setShowPayModal(true);
+                                      }}
+                                      className="btn-primary"
+                                      style={{ padding: '6px 12px', fontSize: '12.5px', borderRadius: '6px', fontWeight: '600' }}
+                                    >
+                                      Collect Payment
+                                    </button>
+                                  )
                                 )}
                               </div>
                             </td>
@@ -2766,131 +5923,282 @@ const ReceptionDashboard = () => {
               </button>
             </div>
 
-            <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
-              <div style={{ position: 'relative', flex: 1 }}>
-                <input
-                  type="text"
-                  placeholder="Search by Patient Name or Phone Number..."
-                  className="glass-input"
-                  style={{ paddingLeft: '40px' }}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
-                <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
-              </div>
+            {/* Sub-tabs selection */}
+            <div style={{
+              display: 'flex',
+              gap: '12px',
+              borderBottom: '1px solid var(--border-color)',
+              marginBottom: '20px',
+              paddingBottom: '2px',
+              overflowX: 'auto'
+            }}>
+              <button
+                onClick={() => setPatientsSubTab('completed')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  borderBottom: patientsSubTab === 'completed' ? '3px solid var(--primary-color)' : '3px solid transparent',
+                  color: patientsSubTab === 'completed' ? 'var(--text-main)' : 'var(--text-muted)',
+                  padding: '8px 16px',
+                  fontWeight: patientsSubTab === 'completed' ? '700' : '500',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                Completed (Today & Yesterday)
+              </button>
+              <button
+                onClick={() => setPatientsSubTab('all')}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  borderBottom: patientsSubTab === 'all' ? '3px solid var(--primary-color)' : '3px solid transparent',
+                  color: patientsSubTab === 'all' ? 'var(--text-main)' : 'var(--text-muted)',
+                  padding: '8px 16px',
+                  fontWeight: patientsSubTab === 'all' ? '700' : '500',
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s ease',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                Search All Patient Files
+              </button>
             </div>
 
-            <div className="table-container glass-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Reg ID</th>
-                    <th>Name</th>
-                    <th>Contact</th>
-                    <th>Subject</th>
-                    <th>Doctor</th>
-                    <th>Date</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {patientsLoading ? (
+            {patientsSubTab === 'completed' ? (
+              <div className="table-container glass-panel">
+                <table>
+                  <thead>
                     <tr>
-                      <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-                        <span className="spinner" style={{ marginRight: '8px' }}>⏳</span> Loading patient records...
-                      </td>
+                      <th>Reg ID</th>
+                      <th>Name</th>
+                      <th>Contact</th>
+                      <th>Subject</th>
+                      <th>Doctor</th>
+                      <th>Date</th>
+                      <th>Status</th>
+                      <th>Actions</th>
                     </tr>
-                  ) : patientsList.length === 0 ? (
-                    <tr>
-                      <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '30px' }}>No patients found.</td>
-                    </tr>
-                  ) : (
-                    patientsList.map(p => (
-                      <tr key={p.id}>
-                        <td style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{p.registrationId || 'N/A'}</td>
-                        <td style={{ fontWeight: '600' }}>
-                          <button
-                            onClick={() => openPatientFile({ id: p.id, source: 'patients', raw: p, ...p })}
-                            style={{
-                              background: 'none',
-                              border: 'none',
-                              color: 'var(--primary-color)',
-                              textDecoration: 'underline',
-                              fontWeight: '600',
-                              cursor: 'pointer',
-                              padding: 0,
-                              textAlign: 'left'
-                            }}
-                          >
-                            {p.fullName}
-                          </button>
+                  </thead>
+                  <tbody>
+                    {completedHistoryList.length === 0 ? (
+                      <tr>
+                        <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '30px' }}>
+                          No completed appointments found for today or yesterday.
                         </td>
-                        <td>{p.phone}<br /><small style={{ color: 'var(--text-muted)' }}>{p.email}</small></td>
-                        <td>{p.complaint || p.subject || p.symptoms || 'N/A'}</td>
-                        <td>{p.doctor || 'N/A'}</td>
-                        <td>{p.appointmentDate || 'N/A'}</td>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Pagination Controls */}
-            {(patientsList.length > 0 || patientsCurrentPage > 1) && (
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginTop: '20px',
-                padding: '12px 20px',
-                background: 'rgba(255, 255, 255, 0.02)',
-                border: '1px solid var(--border-color)',
-                borderRadius: '12px',
-                flexWrap: 'wrap',
-                gap: '12px'
-              }}>
-                <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-                  Showing {(patientsCurrentPage - 1) * patientsPerPage + (patientsList.length > 0 ? 1 : 0)} to {(patientsCurrentPage - 1) * patientsPerPage + patientsList.length} records
-                </span>
-                <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Page Size:</span>
-                    <select
-                      value={patientsPerPage}
-                      onChange={(e) => setPatientsPerPage(Number(e.target.value))}
+                    ) : (
+                      completedHistoryList.map(p => (
+                        <tr key={p.id}>
+                          <td style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{p.registrationId || 'ONLINE'}</td>
+                          <td style={{ fontWeight: '600' }}>
+                            <button
+                              onClick={() => openPatientFile({ id: p.id, source: p.source, raw: p.raw, ...p.raw })}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                color: 'var(--primary-color)',
+                                textDecoration: 'underline',
+                                fontWeight: '600',
+                                cursor: 'pointer',
+                                padding: 0,
+                                textAlign: 'left',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px'
+                              }}
+                            >
+                              <span>{p.fullName}</span>
+                              {p.source === 'appointments' && (
+                                <span style={{ fontSize: '9px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 4px', borderRadius: '4px', display: 'inline-block', textDecoration: 'none' }}>APP</span>
+                              )}
+                              {(p.raw?.packageId || (p.phone && activePackageMap.has(p.phone.replace(/\D/g, '').slice(-10)))) && (
+                                <span style={{ fontSize: '9px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 4px', borderRadius: '4px', display: 'inline-block', textDecoration: 'none' }}>PKG</span>
+                              )}
+                            </button>
+                          </td>
+                          <td>{p.phone}<br /><small style={{ color: 'var(--text-muted)' }}>{p.email}</small></td>
+                          <td>{p.complaint || 'N/A'}</td>
+                          <td>{p.doctor || 'N/A'}</td>
+                          <td>{p.date} {p.timeSlot && p.timeSlot !== 'N/A' && `(${p.timeSlot})`}</td>
+                          <td>
+                            <span style={{
+                              fontSize: '11px',
+                              fontWeight: '600',
+                              padding: '3px 8px',
+                              borderRadius: '12px',
+                              background: p.status === 'done' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                              color: p.status === 'done' ? '#10b981' : '#f59e0b',
+                              border: p.status === 'done' ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(245, 158, 11, 0.3)'
+                            }}>
+                              {p.status === 'done' ? 'Completed' : 'Awaiting Pay'}
+                            </span>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '8px' }}>
+                              <button
+                                onClick={() => handleWhatsAppContact(p)}
+                                className="btn-secondary"
+                                style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <MessageCircle size={12} color="#25d366" /> WhatsApp
+                              </button>
+                              <button
+                                onClick={() => openPatientFile({ id: p.id, source: p.source, raw: p.raw, ...p.raw })}
+                                className="btn-secondary"
+                                style={{ padding: '4px 8px', borderRadius: '6px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                              >
+                                <Eye size={12} /> View File
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <>
+                <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
+                  <div style={{ position: 'relative', flex: 1 }}>
+                    <input
+                      type="text"
+                      placeholder="Search by Patient Name or Phone Number..."
                       className="glass-input"
-                      style={{ padding: '4px 8px', fontSize: '12px', width: '70px', height: '30px' }}
-                    >
-                      <option value={10}>10</option>
-                      <option value={15}>15</option>
-                      <option value={20}>20</option>
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                    </select>
-                  </div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <button
-                      onClick={() => loadPatientsPage(patientsCurrentPage - 1)}
-                      disabled={patientsCurrentPage === 1 || patientsLoading}
-                      className="btn-secondary"
-                      style={{ padding: '6px 14px', borderRadius: '8px', fontSize: '12px' }}
-                    >
-                      Previous
-                    </button>
-                    <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-main)', padding: '0 8px' }}>
-                      Page {patientsCurrentPage}
-                    </span>
-                    <button
-                      onClick={() => loadPatientsPage(patientsCurrentPage + 1)}
-                      disabled={!hasNextPage || patientsLoading}
-                      className="btn-secondary"
-                      style={{ padding: '6px 14px', borderRadius: '8px', fontSize: '12px' }}
-                    >
-                      Next
-                    </button>
+                      style={{ paddingLeft: '40px' }}
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    <Search size={16} style={{ position: 'absolute', left: '14px', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }} />
                   </div>
                 </div>
-              </div>
+
+                <div className="table-container glass-panel">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Reg ID</th>
+                        <th>Name</th>
+                        <th>Contact</th>
+                        <th>Subject</th>
+                        <th>Doctor</th>
+                        <th>Date</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {patientsLoading ? (
+                        <tr>
+                          <td colSpan="6" style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
+                            <span className="spinner" style={{ marginRight: '8px' }}>⏳</span> Loading patient records...
+                          </td>
+                        </tr>
+                      ) : patientsList.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '30px' }}>No patients found.</td>
+                        </tr>
+                      ) : (
+                        patientsList.map(p => (
+                          <tr key={p.id}>
+                            <td style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{p.registrationId || 'N/A'}</td>
+                            <td style={{ fontWeight: '600' }}>
+                              <button
+                                onClick={() => openPatientFile({ id: p.id, source: 'patients', raw: p, ...p })}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  color: 'var(--primary-color)',
+                                  textDecoration: 'underline',
+                                  fontWeight: '600',
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  textAlign: 'left',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '6px'
+                                }}
+                              >
+                                <span>{p.fullName}</span>
+                                {(p.source === 'appointments' || p._type === 'online' || p.source === 'UserApp' || p.source === 'Patient App' || p.source === 'Online') && (
+                                  <span style={{ fontSize: '9px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 4px', borderRadius: '4px', display: 'inline-block', textDecoration: 'none' }}>APP</span>
+                                )}
+                                {(p.packageId || (p.phone && activePackageMap.has(p.phone.replace(/\D/g, '').slice(-10)))) && (
+                                  <span style={{ fontSize: '9px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 4px', borderRadius: '4px', display: 'inline-block', textDecoration: 'none' }}>PKG</span>
+                                )}
+                              </button>
+                            </td>
+                            <td>{p.phone}<br /><small style={{ color: 'var(--text-muted)' }}>{p.email}</small></td>
+                            <td>{p.complaint || p.subject || p.symptoms || 'N/A'}</td>
+                            <td>{p.doctor || 'N/A'}</td>
+                            <td>{p.appointmentDate || 'N/A'}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pagination Controls */}
+                {(patientsList.length > 0 || patientsCurrentPage > 1) && (
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginTop: '20px',
+                    padding: '12px 20px',
+                    background: 'rgba(255, 255, 255, 0.02)',
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '12px',
+                    flexWrap: 'wrap',
+                    gap: '12px'
+                  }}>
+                    <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
+                      Showing {(patientsCurrentPage - 1) * patientsPerPage + (patientsList.length > 0 ? 1 : 0)} to {(patientsCurrentPage - 1) * patientsPerPage + patientsList.length} records
+                    </span>
+                    <div style={{ display: 'flex', gap: '16px', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Page Size:</span>
+                        <select
+                          value={patientsPerPage}
+                          onChange={(e) => setPatientsPerPage(Number(e.target.value))}
+                          className="glass-input"
+                          style={{ padding: '4px 8px', fontSize: '12px', width: '70px', height: '30px' }}
+                        >
+                          <option value={10}>10</option>
+                          <option value={15}>15</option>
+                          <option value={20}>20</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                        </select>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                        <button
+                          onClick={() => loadPatientsPage(patientsCurrentPage - 1)}
+                          disabled={patientsCurrentPage === 1 || patientsLoading}
+                          className="btn-secondary"
+                          style={{ padding: '6px 14px', borderRadius: '8px', fontSize: '12px' }}
+                        >
+                          Previous
+                        </button>
+                        <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-main)', padding: '0 8px' }}>
+                          Page {patientsCurrentPage}
+                        </span>
+                        <button
+                          onClick={() => loadPatientsPage(patientsCurrentPage + 1)}
+                          disabled={!hasNextPage || patientsLoading}
+                          className="btn-secondary"
+                          style={{ padding: '6px 14px', borderRadius: '8px', fontSize: '12px' }}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -2915,7 +6223,7 @@ const ReceptionDashboard = () => {
                 <Search size={18} color="var(--text-muted)" style={{ margin: '0 8px' }} />
                 <input
                   type="text"
-                  placeholder="Search by patient name or 10-digit mobile number to auto-fill..."
+                  placeholder="Search by patient name, mobile number, or registration ID..."
                   value={globalSearchText}
                   onChange={handleSearchPatient}
                   style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', fontSize: '0.85rem', color: 'var(--text-main)' }}
@@ -2943,6 +6251,8 @@ const ReceptionDashboard = () => {
                           phone: patient.phone || '',
                           email: patient.email || '',
                           source: patient.source || 'Walk-in',
+                          patientId: patient.id || '',
+                          registrationId: patient.registrationId || patient.regId || ''
                         });
                         setGlobalSearchText('');
                         setGlobalSearchResults([]);
@@ -2956,7 +6266,10 @@ const ReceptionDashboard = () => {
                       </div>
                       <div>
                         <div style={{ fontWeight: '600', color: 'var(--text-main)', fontSize: '0.85rem' }}>{patient.fullName}</div>
-                        <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '2px' }}>{patient.phone} • Branch: <strong style={{ color: 'var(--text-main)' }}>{patient.branchName || 'Unknown'}</strong></div>
+                        <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', marginTop: '2px' }}>
+                          {patient.registrationId || patient.regId ? `${patient.registrationId || patient.regId} • ` : ''}
+                          {patient.phone} • Branch: <strong style={{ color: 'var(--text-main)' }}>{patient.branchName || 'Unknown'}</strong>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -3159,8 +6472,23 @@ const ReceptionDashboard = () => {
                       <input
                         type="date"
                         required
+                        min={getTodayString()}
+                        max={getThirtyDaysLaterString()}
                         value={patientForm.appointmentDate}
-                        onChange={(e) => setPatientForm({ ...patientForm, appointmentDate: e.target.value, appointmentTime: '' })}
+                        onChange={(e) => {
+                          const selectedVal = e.target.value;
+                          if (selectedVal && patientForm.doctor && patientForm.branch) {
+                            const docObj = doctors.find(d => d.name === patientForm.doctor);
+                            if (docObj) {
+                              const checkDate = new Date(selectedVal);
+                              if (!isDoctorScheduledAtBranchOnDate(docObj, patientForm.branch, checkDate)) {
+                                alert(`Dr. ${patientForm.doctor} is not scheduled to work at ${patientForm.branch} on ${checkDate.toLocaleDateString('en-US', { weekday: 'long' })}s.`);
+                                return;
+                              }
+                            }
+                          }
+                          setPatientForm({ ...patientForm, appointmentDate: selectedVal, appointmentTime: '' });
+                        }}
                         style={{ flex: 1, border: 'none', outline: 'none', background: 'transparent', marginLeft: '10px', fontSize: '0.85rem', color: 'var(--text-main)' }}
                       />
                     </div>
@@ -3439,169 +6767,390 @@ const ReceptionDashboard = () => {
         {activeTab === 'billing' && (
           <div className="fade-in">
             <h2>Billing & Payment Collection</h2>
-            <p style={{ color: 'var(--text-muted)', marginBottom: '24px' }}>Collect consultation and medication fees from checked-in patients</p>
+            <p style={{ color: 'var(--text-muted)', marginBottom: '24px' }}>Collect consultation, medication, and nutrition fees from checked-in patients</p>
 
-            <div className="table-container glass-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Patient Name</th>
-                    <th>Contact</th>
-                    <th>Doctor</th>
-                    <th>Fee Requested</th>
-                    <th>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bills.filter(b => matchBranch(b)).length === 0 ? (
-                    <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No pending bills.</td>
-                    </tr>
-                  ) : (
-                    bills
-                      .filter(b => matchBranch(b))
-                      .map(b => (
-                        <tr key={b.id}>
-                          <td style={{ fontWeight: '600' }}>{b.fullName}</td>
-                          <td>{b.phone}</td>
-                          <td>{b.doctor || 'General Doctor'}</td>
-                          <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>₹{b.paymentAmount || b.requestedAmount || b.amountRequested || b.consultationFee || 600}</td>
-                          <td>
-                            <button onClick={() => { setSelectedBill({ ...b, source: 'patients' }); setShowPayModal(true); }} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>
-                              Collect Payment
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                  )}
-                </tbody>
-              </table>
+            <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+              <button
+                onClick={() => setBillingSubTab('general')}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  fontWeight: '600',
+                  fontSize: '13px',
+                  background: billingSubTab === 'general' ? 'var(--primary-color)' : 'rgba(255,255,255,0.05)',
+                  color: billingSubTab === 'general' ? '#fff' : 'var(--text-main)',
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                🏥 General Billing
+              </button>
+              <button
+                onClick={() => setBillingSubTab('nutrition')}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  fontWeight: '600',
+                  fontSize: '13px',
+                  background: billingSubTab === 'nutrition' ? 'var(--primary-color)' : 'rgba(255,255,255,0.05)',
+                  color: billingSubTab === 'nutrition' ? '#fff' : 'var(--text-main)',
+                  border: 'none',
+                  cursor: 'pointer'
+                }}
+              >
+                🥦 Nutrition Billing {nutritionPlans.filter(p => p.paymentStatus !== 'paid').length > 0 && <span style={{ marginLeft: '6px', background: '#ef4444', color: '#fff', padding: '1px 6px', borderRadius: '50%', fontSize: '10px' }}>{nutritionPlans.filter(p => p.paymentStatus !== 'paid').length}</span>}
+              </button>
             </div>
 
-            {/* ADMIN REVENUE SECTION */}
-            {(userData?.role === 'admin' || userData?.role === 'superadmin') && (
-              <div style={{ marginTop: '40px', borderTop: '1px solid var(--border-color)', paddingTop: '30px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }}>Revenue Dashboard</h3>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 0 0' }}>Monitor total collections and doctor-wise splits</p>
-                  </div>
+            {billingSubTab === 'general' ? (
+              <>
+                <div className="table-container glass-panel">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Patient Name</th>
+                        <th>Contact</th>
+                        <th>Doctor</th>
+                        <th>Fee Requested</th>
+                        <th>Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bills.filter(b => matchBranch(b)).length === 0 ? (
+                        <tr>
+                          <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No pending bills.</td>
+                        </tr>
+                      ) : (
+                        bills
+                          .filter(b => matchBranch(b))
+                          .map(b => (
+                            <tr key={b.id}>
+                              <td style={{ fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                <span>{b.fullName}</span>
+                                {(b.source === 'appointments' || b._type === 'online' || b.source === 'UserApp' || b.source === 'Patient App' || b.source === 'Online') && (
+                                  <span style={{ fontSize: '9px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 4px', borderRadius: '4px', display: 'inline-block' }}>APP</span>
+                                )}
+                                {(b.packageId || (b.phone && activePackageMap.has(b.phone.replace(/\D/g, '').slice(-10)))) && (
+                                  <span style={{ fontSize: '9px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 4px', borderRadius: '4px', display: 'inline-block' }}>PKG</span>
+                                )}
+                              </td>
+                              <td>{b.phone}</td>
+                              <td>{b.doctor || 'General Doctor'}</td>
+                              <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>₹{b.paymentAmount || b.requestedAmount || b.amountRequested || b.consultationFee || 600}</td>
+                              <td>
+                                <button onClick={() => { setSelectedBill({ ...b, source: 'patients' }); setShowPayModal(true); }} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                                  Collect Payment
+                                </button>
+                              </td>
+                            </tr>
+                          ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
 
-                  {/* Doctor Wise Filter */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Filter by Doctor:</span>
-                    <select
-                      value={revenueDoctorFilter}
-                      onChange={(e) => setRevenueDoctorFilter(e.target.value)}
-                      className="glass-input"
-                      style={{ padding: '6px 12px', fontSize: '13px', minWidth: '180px', borderRadius: '8px' }}
-                    >
-                      <option value="all">All Doctors</option>
-                      {Array.from(new Set(transactions.map(tx => tx.doctor || 'General Doctor'))).map(docName => (
-                        <option key={docName} value={docName}>{docName}</option>
-                      ))}
-                    </select>
+                {/* ADMIN REVENUE SECTION */}
+                {(userData?.role === 'admin' || userData?.role === 'superadmin') && (
+                  <div style={{ marginTop: '40px', borderTop: '1px solid var(--border-color)', paddingTop: '30px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '16px' }}>
+                      <div>
+                        <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600 }}>Revenue Dashboard</h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 0 0' }}>Monitor total collections and doctor-wise splits</p>
+                      </div>
+
+                      {/* Doctor Wise Filter */}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Filter by Doctor:</span>
+                        <select
+                          value={revenueDoctorFilter}
+                          onChange={(e) => setRevenueDoctorFilter(e.target.value)}
+                          className="glass-input"
+                          style={{ padding: '6px 12px', fontSize: '13px', minWidth: '180px', borderRadius: '8px' }}
+                        >
+                          <option value="all">All Doctors</option>
+                          {Array.from(new Set(transactions.map(tx => tx.doctor || 'General Doctor'))).map(docName => (
+                            <option key={docName} value={docName}>{docName}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* KPI/Stats Cards for Revenue */}
+                    {(() => {
+                      const filteredTxs = transactions.filter(tx => revenueDoctorFilter === 'all' || (tx.doctor || 'General Doctor') === revenueDoctorFilter);
+                      const totalRevenue = filteredTxs.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+                      const cashRevenue = filteredTxs.filter(tx => tx.method === 'cash').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+                      const upiRevenue = filteredTxs.filter(tx => tx.method === 'upi' || tx.method === 'online').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+
+                      return (
+                        <>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '24px' }}>
+                            <div className="glass-panel" style={{ padding: '20px', borderLeft: '4px solid #10b981', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Total Revenue</span>
+                              <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#10b981' }}>₹{totalRevenue.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div className="glass-panel" style={{ padding: '20px', borderLeft: '4px solid #3b82f6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Cash Collections</span>
+                              <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#3b82f6' }}>₹{cashRevenue.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div className="glass-panel" style={{ padding: '20px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>UPI / Online Collections</span>
+                              <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#8b5cf6' }}>₹{upiRevenue.toLocaleString('en-IN')}</span>
+                            </div>
+                          </div>
+
+                          {/* Doctor-wise Summary Split (Visible when showing all doctors) */}
+                          {revenueDoctorFilter === 'all' && (
+                            <div className="glass-panel" style={{ padding: '20px', marginBottom: '24px' }}>
+                              <h4 style={{ margin: '0 0 16px 0', fontSize: '0.95rem', fontWeight: 600, color: 'var(--primary-color)' }}>Doctor-wise Revenue Breakdown</h4>
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
+                                {Array.from(new Set(transactions.map(tx => tx.doctor || 'General Doctor'))).map(docName => {
+                                  const docAmt = transactions.filter(tx => (tx.doctor || 'General Doctor') === docName).reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
+                                  return (
+                                    <div key={docName} style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                      <span style={{ fontSize: '13px', fontWeight: '500', color: 'var(--text-main)' }}>{docName}</span>
+                                      <span style={{ fontSize: '14px', fontWeight: '700', color: 'var(--primary-color)' }}>₹{docAmt.toLocaleString('en-IN')}</span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Transactions History Table */}
+                          <div className="table-container glass-panel" style={{ marginTop: '20px' }}>
+                            <h4 style={{ padding: '16px 20px', margin: 0, borderBottom: '1px solid var(--border-color)', fontSize: '0.95rem', fontWeight: 600 }}>Payment Collections Log</h4>
+                            <div style={{ overflowX: 'auto' }}>
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>Date & Time</th>
+                                    <th>Patient Name</th>
+                                    <th>Doctor</th>
+                                    <th>Branch</th>
+                                    <th>Method</th>
+                                    <th>Amount</th>
+                                    <th>Reference ID</th>
+                                    <th>Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {filteredTxs.length === 0 ? (
+                                    <tr>
+                                      <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No transaction records found.</td>
+                                    </tr>
+                                  ) : (
+                                    filteredTxs.map(tx => {
+                                      const txDate = tx.timestamp?.seconds ? new Date(tx.timestamp.seconds * 1000) : new Date();
+                                      return (
+                                        <tr key={tx.id}>
+                                          <td style={{ fontSize: '12px' }}>{txDate.toLocaleDateString('en-GB')} {txDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</td>
+                                          <td style={{ fontWeight: '600' }}>{tx.patientName}</td>
+                                          <td>{tx.doctor || 'General Doctor'}</td>
+                                          <td>{tx.branchName || 'N/A'}</td>
+                                          <td>
+                                            <span className="badge" style={{
+                                              background: tx.method === 'cash' ? 'rgba(59, 130, 246, 0.15)' : 'rgba(139, 92, 246, 0.15)',
+                                              color: tx.method === 'cash' ? '#3b82f6' : '#8b5cf6',
+                                              border: tx.method === 'cash' ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(139, 92, 246, 0.3)',
+                                              padding: '2px 8px',
+                                              borderRadius: '8px',
+                                              fontSize: '11px',
+                                              fontWeight: '700'
+                                            }}>
+                                              {tx.method.toUpperCase()}
+                                            </span>
+                                          </td>
+                                          <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>₹{Number(tx.amount || 0).toLocaleString('en-IN')}</td>
+                                          <td style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-muted)' }}>{tx.paymentId || 'N/A'}</td>
+                                          <td>
+                                            <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+                                              <button
+                                                type="button"
+                                                onClick={() => generatePaymentInvoice({
+                                                  patientName: tx.patientName,
+                                                  phone: tx.phone || 'N/A',
+                                                  doctor: tx.doctor || 'General Doctor',
+                                                  branch: tx.branchName || 'Clinic',
+                                                  date: txDate.toLocaleDateString('en-GB'),
+                                                  timeSlot: 'N/A',
+                                                  amountPaid: tx.amount,
+                                                  method: tx.method,
+                                                  paymentId: tx.paymentId || '',
+                                                  isSplit: tx.method === 'split',
+                                                  splitDetails: tx.paymentSplitDetails || null
+                                                })}
+                                                title="Print Invoice / Receipt"
+                                                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px' }}
+                                              >
+                                                🖨️
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleShareReceiptWhatsApp({
+                                                  fullName: tx.patientName,
+                                                  phone: tx.phone || '',
+                                                  doctor: tx.doctor,
+                                                  branchName: tx.branchName,
+                                                  appointmentDate: txDate.toLocaleDateString('en-GB'),
+                                                  appointmentTime: 'N/A',
+                                                  amountPaid: tx.amount,
+                                                  paymentMethod: tx.method,
+                                                  paymentId: tx.paymentId
+                                                })}
+                                                title="Share Receipt on WhatsApp"
+                                                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '14px' }}
+                                              >
+                                                💬
+                                              </button>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="fade-in" style={{ display: 'flex', flexDirection: 'column', gap: '30px' }}>
+                {/* Section 1: Pending Collections */}
+                <div className="glass-panel" style={{ padding: '20px' }}>
+                  <h3 style={{ margin: '0 0 16px 0', fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary-color)' }}>Pending Nutrition Payments</h3>
+                  <div className="table-container" style={{ border: 'none' }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Patient Name</th>
+                          <th>Contact</th>
+                          <th>Doctor</th>
+                          <th>Branch</th>
+                          <th>Amount Requested</th>
+                          <th>Disorders / Deficiencies</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nutritionPlans.filter(p => matchBranch(p) && p.paymentStatus !== 'paid').length === 0 ? (
+                          <tr>
+                            <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No pending nutrition billing.</td>
+                          </tr>
+                        ) : (
+                          nutritionPlans
+                            .filter(p => matchBranch(p) && p.paymentStatus !== 'paid')
+                            .map(p => (
+                              <tr key={p.id}>
+                                <td style={{ fontWeight: '600' }}>{p.patientName}</td>
+                                <td>{p.patientPhone}</td>
+                                <td>{p.doctorName}</td>
+                                <td>{p.branchName}</td>
+                                <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>₹{p.amount || 500}</td>
+                                <td style={{ fontSize: '12px' }}>
+                                  {p.disorders?.sugar && <span style={{ marginRight: '6px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', padding: '2px 6px', borderRadius: '4px' }}>Diabetes</span>}
+                                  {p.disorders?.bp && <span style={{ marginRight: '6px', background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6', padding: '2px 6px', borderRadius: '4px' }}>BP</span>}
+                                  {p.disorders?.thyroid && <span style={{ marginRight: '6px', background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b', padding: '2px 6px', borderRadius: '4px' }}>Thyroid</span>}
+                                  {p.deficiencies && p.deficiencies.length > 0 && (
+                                    <span style={{ color: 'var(--text-muted)' }}>({p.deficiencies.join(', ')})</span>
+                                  )}
+                                </td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: '8px' }}>
+                                    <button onClick={() => handleOpenNutritionEdit(p)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                                      Edit Plan
+                                    </button>
+                                    <button onClick={() => handleOpenNutritionPay(p)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                                      Collect Payment
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                        )}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
 
-                {/* KPI/Stats Cards for Revenue */}
-                {(() => {
-                  const filteredTxs = transactions.filter(tx => revenueDoctorFilter === 'all' || (tx.doctor || 'General Doctor') === revenueDoctorFilter);
-                  const totalRevenue = filteredTxs.reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-                  const cashRevenue = filteredTxs.filter(tx => tx.method === 'cash').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-                  const upiRevenue = filteredTxs.filter(tx => tx.method === 'upi' || tx.method === 'online').reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-
-                  return (
-                    <>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px', marginBottom: '24px' }}>
-                        <div className="glass-panel" style={{ padding: '20px', borderLeft: '4px solid #10b981', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Total Revenue</span>
-                          <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#10b981' }}>₹{totalRevenue.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="glass-panel" style={{ padding: '20px', borderLeft: '4px solid #3b82f6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Cash Collections</span>
-                          <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#3b82f6' }}>₹{cashRevenue.toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="glass-panel" style={{ padding: '20px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>UPI / Online Collections</span>
-                          <span style={{ fontSize: '1.8rem', fontWeight: 800, color: '#8b5cf6' }}>₹{upiRevenue.toLocaleString('en-IN')}</span>
-                        </div>
-                      </div>
-
-                      {/* Doctor-wise Summary Split (Visible when showing all doctors) */}
-                      {revenueDoctorFilter === 'all' && (
-                        <div className="glass-panel" style={{ padding: '20px', marginBottom: '24px' }}>
-                          <h4 style={{ margin: '0 0 16px 0', fontSize: '0.95rem', fontWeight: 600, color: 'var(--primary-color)' }}>Doctor-wise Revenue Breakdown</h4>
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
-                            {Array.from(new Set(transactions.map(tx => tx.doctor || 'General Doctor'))).map(docName => {
-                              const docAmt = transactions.filter(tx => (tx.doctor || 'General Doctor') === docName).reduce((sum, tx) => sum + Number(tx.amount || 0), 0);
-                              return (
-                                <div key={docName} style={{ background: 'rgba(255, 255, 255, 0.02)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                  <span style={{ fontSize: '13px', fontWeight: '500', color: 'var(--text-main)' }}>{docName}</span>
-                                  <span style={{ fontSize: '14px', fontWeight: '700', color: 'var(--primary-color)' }}>₹{docAmt.toLocaleString('en-IN')}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Transactions History Table */}
-                      <div className="table-container glass-panel" style={{ marginTop: '20px' }}>
-                        <h4 style={{ padding: '16px 20px', margin: 0, borderBottom: '1px solid var(--border-color)', fontSize: '0.95rem', fontWeight: 600 }}>Payment Collections Log</h4>
-                        <div style={{ overflowX: 'auto' }}>
-                          <table>
-                            <thead>
-                              <tr>
-                                <th>Date & Time</th>
-                                <th>Patient Name</th>
-                                <th>Doctor</th>
-                                <th>Branch</th>
-                                <th>Method</th>
-                                <th>Amount</th>
-                                <th>Reference ID</th>
+                {/* Section 2: Paid/Active Nutrition Plans */}
+                <div className="glass-panel" style={{ padding: '20px' }}>
+                  <h3 style={{ margin: '0 0 16px 0', fontSize: '1.1rem', fontWeight: 700, color: '#10b981' }}>Paid / Active Nutrition Plans</h3>
+                  <div className="table-container" style={{ border: 'none' }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Patient Name</th>
+                          <th>Contact</th>
+                          <th>Doctor</th>
+                          <th>Branch</th>
+                          <th>Amount Paid</th>
+                          <th>Disorders / Deficiencies</th>
+                          <th>Validity</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nutritionPlans.filter(p => matchBranch(p) && p.paymentStatus === 'paid').length === 0 ? (
+                          <tr>
+                            <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No active/paid nutrition plans found.</td>
+                          </tr>
+                        ) : (
+                          nutritionPlans
+                            .filter(p => matchBranch(p) && p.paymentStatus === 'paid')
+                            .map(p => (
+                              <tr key={p.id}>
+                                <td style={{ fontWeight: '600' }}>{p.patientName}</td>
+                                <td>{p.patientPhone}</td>
+                                <td>{p.doctorName}</td>
+                                <td>{p.branchName}</td>
+                                <td style={{ fontWeight: 'bold', color: '#10b981' }}>₹{p.amount || 500}</td>
+                                <td style={{ fontSize: '12px' }}>
+                                  {p.disorders?.sugar && <span style={{ marginRight: '6px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', padding: '2px 6px', borderRadius: '4px' }}>Diabetes</span>}
+                                  {p.disorders?.bp && <span style={{ marginRight: '6px', background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6', padding: '2px 6px', borderRadius: '4px' }}>BP</span>}
+                                  {p.disorders?.thyroid && <span style={{ marginRight: '6px', background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b', padding: '2px 6px', borderRadius: '4px' }}>Thyroid</span>}
+                                  {p.deficiencies && p.deficiencies.length > 0 && (
+                                    <span style={{ color: 'var(--text-muted)' }}>({p.deficiencies.join(', ')})</span>
+                                  )}
+                                </td>
+                                <td style={{ fontSize: '12px' }}>{p.startDate} to {p.expiryDate}</td>
+                                <td>
+                                  <div style={{ display: 'flex', gap: '8px' }}>
+                                    <button onClick={() => handleOpenNutritionEdit(p)} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                                      View Grid
+                                    </button>
+                                    <button onClick={() => generateNutritionPaymentInvoice(p)} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px', background: '#10b981', borderColor: '#10b981' }}>
+                                      Print Invoice
+                                    </button>
+                                    <button onClick={() => handleShareNutritionInvoiceWhatsApp(p)} className="btn-secondary" style={{ padding: '6px 10px', fontSize: '12px', borderColor: '#25d366', color: '#25d366', display: 'flex', alignItems: 'center', gap: '4px' }} title="Share Invoice on WhatsApp">
+                                      💬 Share Invoice
+                                    </button>
+                                    <button onClick={() => handleShareNutritionDietWhatsApp(p)} className="btn-secondary" style={{ padding: '6px 10px', fontSize: '12px', borderColor: 'var(--primary-color)', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '4px' }} title="Share Diet Plan on WhatsApp">
+                                      🥦 Share Diet
+                                    </button>
+                                    <button
+                                      onClick={() => handleGenerateAndShareDietPDF(p)}
+                                      className="btn-primary"
+                                      disabled={generatingPdfId === p.id}
+                                      style={{ padding: '6px 10px', fontSize: '12px', background: '#3b82f6', borderColor: '#3b82f6', color: '#fff', display: 'flex', alignItems: 'center', gap: '4px' }}
+                                      title="Generate/Share Diet Plan PDF"
+                                    >
+                                      {generatingPdfId === p.id ? '⏳...' : '📄'} {p.pdfUrl ? 'Share Diet PDF' : 'Gen & Share PDF'}
+                                    </button>
+                                  </div>
+                                </td>
                               </tr>
-                            </thead>
-                            <tbody>
-                              {filteredTxs.length === 0 ? (
-                                <tr>
-                                  <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '20px' }}>No transaction records found.</td>
-                                </tr>
-                              ) : (
-                                filteredTxs.map(tx => {
-                                  const txDate = tx.timestamp?.seconds ? new Date(tx.timestamp.seconds * 1000) : new Date();
-                                  return (
-                                    <tr key={tx.id}>
-                                      <td style={{ fontSize: '12px' }}>{txDate.toLocaleDateString('en-GB')} {txDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}</td>
-                                      <td style={{ fontWeight: '600' }}>{tx.patientName}</td>
-                                      <td>{tx.doctor || 'General Doctor'}</td>
-                                      <td>{tx.branchName || 'N/A'}</td>
-                                      <td>
-                                        <span className="badge" style={{
-                                          background: tx.method === 'cash' ? 'rgba(59, 130, 246, 0.15)' : 'rgba(139, 92, 246, 0.15)',
-                                          color: tx.method === 'cash' ? '#3b82f6' : '#8b5cf6',
-                                          border: tx.method === 'cash' ? '1px solid rgba(59, 130, 246, 0.3)' : '1px solid rgba(139, 92, 246, 0.3)',
-                                          padding: '2px 8px',
-                                          borderRadius: '8px',
-                                          fontSize: '11px',
-                                          fontWeight: '700'
-                                        }}>
-                                          {tx.method.toUpperCase()}
-                                        </span>
-                                      </td>
-                                      <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>₹{Number(tx.amount || 0).toLocaleString('en-IN')}</td>
-                                      <td style={{ fontFamily: 'monospace', fontSize: '11px', color: 'var(--text-muted)' }}>{tx.paymentId || 'N/A'}</td>
-                                    </tr>
-                                  );
-                                })
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    </>
-                  );
-                })()}
+                            ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -3872,7 +7421,15 @@ const ReceptionDashboard = () => {
                     ) : (
                       filteredFollowups.map(f => (
                         <tr key={f.id}>
-                          <td style={{ fontWeight: '600' }}>{f.fullName}</td>
+                          <td style={{ fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span>{f.fullName}</span>
+                            {(f.source === 'appointments' || f._type === 'online' || f.source === 'UserApp' || f.source === 'Patient App' || f.source === 'Online') && (
+                              <span style={{ fontSize: '9px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 4px', borderRadius: '4px', display: 'inline-block' }}>APP</span>
+                            )}
+                            {(f.packageId || (f.phone && activePackageMap.has(f.phone.replace(/\D/g, '').slice(-10)))) && (
+                              <span style={{ fontSize: '9px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 4px', borderRadius: '4px', display: 'inline-block' }}>PKG</span>
+                            )}
+                          </td>
                           <td>{f.phone}</td>
                           <td>{f.doctor}</td>
                           <td>{f.branchName}</td>
@@ -3888,6 +7445,774 @@ const ReceptionDashboard = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+          );
+        })()}
+
+        {/* DOCTOR NO SHOW VIEW */}
+        {activeTab === 'noshow' && (() => {
+          const uBranchCanonical = getCanonicalBranchName(userData?.branchName || userData?.branchId);
+          
+          // Filter doctors who are scheduled in the receptionist's branch
+          const branchDoctors = doctors.filter(d => doctorWorksAtBranch(d, userData));
+          
+          // Filter no shows matching the receptionist's branch
+          const branchNoShows = noShows.filter(ns => {
+            const nsBranch = getCanonicalBranchName(ns.branchName || ns.branchId);
+            return nsBranch === uBranchCanonical;
+          });
+
+          const handleCreateNoShow = async (e) => {
+            e.preventDefault();
+            if (!noShowForm.doctorId) {
+              alert('Please select a doctor.');
+              return;
+            }
+            if (noShowForm.type === 'date' && !noShowForm.date) {
+              alert('Please select a date.');
+              return;
+            }
+            if (noShowForm.type === 'date_range' && (!noShowForm.startDate || !noShowForm.endDate)) {
+              alert('Please select both start and end dates.');
+              return;
+            }
+            if (noShowForm.type === 'session' && (!noShowForm.date || !noShowForm.session)) {
+              alert('Please specify the date and session.');
+              return;
+            }
+            if (noShowForm.type === 'time_range' && (!noShowForm.date || !noShowForm.startTime || !noShowForm.endTime)) {
+              alert('Please specify the date, start time, and end time.');
+              return;
+            }
+
+            const docObj = doctors.find(d => d.id === noShowForm.doctorId);
+            if (!docObj) {
+              alert('Selected doctor details not found.');
+              return;
+            }
+
+            // Validate against the doctor's weekly scheduled days at this branch
+            if (noShowForm.type === 'date' || noShowForm.type === 'session' || noShowForm.type === 'time_range') {
+              const checkDate = new Date(noShowForm.date);
+              const works = isDoctorScheduledAtBranchOnDate(docObj, uBranchCanonical, checkDate);
+              if (!works) {
+                const dayName = checkDate.toLocaleDateString('en-US', { weekday: 'long' });
+                const sched = getDoctorScheduledDaysAtBranch(docObj, uBranchCanonical);
+                alert(`Cannot Add No Show: Dr. ${docObj.name} is not scheduled to work on ${dayName}s at ${uBranchCanonical}.\n\nScheduled days: ${sched}`);
+                return;
+              }
+            } else if (noShowForm.type === 'date_range') {
+              const start = new Date(noShowForm.startDate);
+              const end = new Date(noShowForm.endDate);
+              if (start > end) {
+                alert('Start date cannot be after end date.');
+                return;
+              }
+              
+              let hasWorkingDay = false;
+              let temp = new Date(start);
+              while (temp <= end) {
+                if (isDoctorScheduledAtBranchOnDate(docObj, uBranchCanonical, temp)) {
+                  hasWorkingDay = true;
+                  break;
+                }
+                temp.setDate(temp.getDate() + 1);
+              }
+              
+              if (!hasWorkingDay) {
+                const sched = getDoctorScheduledDaysAtBranch(docObj, uBranchCanonical);
+                alert(`Cannot Add No Show: Dr. ${docObj.name} is not scheduled to work on any day in the range ${noShowForm.startDate} to ${noShowForm.endDate} at ${uBranchCanonical}.\n\nScheduled days: ${sched}`);
+                return;
+              }
+            }
+
+            try {
+              const uBranchNameResolved = userData?.branchName || `${userData?.branchId || 'KPHB'} Branch`;
+              const uBranchIdResolved = userData?.branchId || 'KPHB';
+
+              const payload = {
+                doctorId: noShowForm.doctorId,
+                doctorName: docObj.name,
+                branchId: uBranchIdResolved,
+                branchName: uBranchNameResolved,
+                type: noShowForm.type,
+                reason: noShowForm.reason || 'Leave/Unavailable',
+                createdAt: serverTimestamp(),
+                createdBy: auth.currentUser?.displayName || auth.currentUser?.email || 'Reception'
+              };
+
+              if (noShowForm.type === 'date') {
+                payload.date = noShowForm.date;
+              } else if (noShowForm.type === 'date_range') {
+                payload.startDate = noShowForm.startDate;
+                payload.endDate = noShowForm.endDate;
+              } else if (noShowForm.type === 'session') {
+                payload.date = noShowForm.date;
+                payload.session = noShowForm.session;
+              } else if (noShowForm.type === 'time_range') {
+                payload.date = noShowForm.date;
+                payload.startTime = noShowForm.startTime;
+                payload.endTime = noShowForm.endTime;
+              }
+
+              await addDoc(collection(db, 'doctor_no_shows'), payload);
+              alert('Doctor marked as No Show successfully!');
+              
+              // Reset Form
+              setNoShowForm({
+                doctorId: '',
+                type: 'date',
+                date: '',
+                startDate: '',
+                endDate: '',
+                session: 'morning',
+                startTime: '',
+                endTime: '',
+                reason: ''
+              });
+              setNoShowDateWarning('');
+            } catch (err) {
+              console.error("Error creating Doctor No Show entry:", err);
+              alert("Failed to mark Doctor as No Show.");
+            }
+          };
+
+          const handleDeleteNoShow = async (id) => {
+            if (!window.confirm("Are you sure you want to delete this Doctor No Show override?")) {
+              return;
+            }
+            try {
+              await deleteDoc(doc(db, 'doctor_no_shows', id));
+              alert("No Show override deleted successfully.");
+            } catch (err) {
+              console.error("Error deleting No Show entry:", err);
+              alert("Failed to delete No Show override.");
+            }
+          };
+
+          return (
+            <div className="fade-in">
+              <div className="flex-between" style={{ marginBottom: '24px' }}>
+                <div>
+                  <h2>Doctor No Show Management</h2>
+                  <p style={{ color: 'var(--text-muted)' }}>Temporarily override doctor availability for your branch</p>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: '24px', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                {/* LEFT COLUMN: No Show List */}
+                <div style={{ flex: '1.2', minWidth: '320px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div className="glass-panel" style={{ padding: '20px' }}>
+                    <h3 style={{ margin: '0 0 16px 0', fontSize: '1.1rem', color: 'var(--primary-color)' }}>
+                      Active Overrides ({uBranchCanonical})
+                    </h3>
+
+                    {branchNoShows.length === 0 ? (
+                      <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', fontStyle: 'italic', margin: 0, padding: '12px 0' }}>
+                        No temporary unavailability overrides configured currently.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        {branchNoShows.map(ns => (
+                          <div
+                            key={ns.id}
+                            style={{
+                              padding: '14px',
+                              borderRadius: '8px',
+                              border: '1px solid var(--border-color)',
+                              background: 'rgba(255, 255, 255, 0.02)',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center'
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 'bold', color: 'var(--text-main)', fontSize: '0.95rem' }}>
+                                {ns.doctorName}
+                              </div>
+                              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                Reason: <strong style={{ color: 'var(--text-main)' }}>{ns.reason}</strong>
+                              </div>
+                              <div style={{ fontSize: '0.8rem', color: 'var(--secondary)', fontWeight: '600', marginTop: '6px' }}>
+                                {(() => {
+                                  if (ns.type === 'date') {
+                                    return `Full Day: ${ns.date}`;
+                                  }
+                                  if (ns.type === 'date_range') {
+                                    return `Range: ${ns.startDate} to ${ns.endDate}`;
+                                  }
+                                  if (ns.type === 'session') {
+                                    return `Session: ${ns.session.toUpperCase()} on ${ns.date}`;
+                                  }
+                                  if (ns.type === 'time_range') {
+                                    return `Time: ${ns.startTime} - ${ns.endTime} on ${ns.date}`;
+                                  }
+                                  return 'N/A';
+                                })()}
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => handleDeleteNoShow(ns.id)}
+                              style={{
+                                border: 'none',
+                                background: 'rgba(239, 68, 68, 0.1)',
+                                color: '#ef4444',
+                                padding: '6px 12px',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                fontSize: '0.8rem',
+                                fontWeight: '700',
+                                transition: 'all 0.2s'
+                              }}
+                              onMouseEnter={(e) => { e.currentTarget.style.background = '#ef4444'; e.currentTarget.style.color = '#fff'; }}
+                              onMouseLeave={(e) => { e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)'; e.currentTarget.style.color = '#ef4444'; }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* RIGHT COLUMN: Create Form */}
+                <div style={{ flex: '0.8', minWidth: '280px' }}>
+                  <form onSubmit={handleCreateNoShow} className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--primary-color)' }}>
+                      Add Temporary Override
+                    </h3>
+
+                    {/* Doctor Selector */}
+                    <div className="form-group">
+                      <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                        Select Doctor
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0 12px', height: '42px', backgroundColor: '#fff' }}>
+                        <User size={16} color="var(--text-muted)" />
+                        <CustomSelect
+                          value={doctors.find(d => d.id === noShowForm.doctorId)?.name || ''}
+                          placeholder="-- Select Doctor --"
+                          onChange={(docName) => {
+                            const dId = doctors.find(d => d.name === docName)?.id || '';
+                            setNoShowForm({ ...noShowForm, doctorId: dId, date: '', startDate: '', endDate: '' });
+                            setNoShowDateWarning('');
+                          }}
+                          options={branchDoctors.map(d => ({ value: d.name, label: d.name }))}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Doctor Schedule Reference Display */}
+                    {noShowForm.doctorId && (() => {
+                      const selectedDoc = doctors.find(d => d.id === noShowForm.doctorId);
+                      const scheduledDays = getDoctorScheduledDaysAtBranch(selectedDoc, uBranchCanonical);
+                      return (
+                        <div style={{
+                          padding: '10px 12px',
+                          backgroundColor: 'rgba(59, 130, 246, 0.08)',
+                          border: '1px solid rgba(59, 130, 246, 0.2)',
+                          borderRadius: '8px',
+                          fontSize: '0.8rem',
+                          color: '#2563eb',
+                          lineHeight: '1.4',
+                          marginTop: '-8px',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '6px'
+                        }}>
+                          <Info size={14} style={{ marginTop: '2px', flexShrink: 0, color: '#2563eb' }} />
+                          <div>
+                            <strong>Dr. {selectedDoc?.name}'s Schedule:</strong>
+                            <div style={{ color: 'var(--text-main)', marginTop: '2px', fontWeight: '500' }}>
+                              {scheduledDays}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {/* Override Type */}
+                    <div className="form-group">
+                      <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                        Override Type
+                      </label>
+                      <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0 12px', height: '42px', backgroundColor: '#fff' }}>
+                        <Clock size={16} color="var(--text-muted)" />
+                        <CustomSelect
+                          value={noShowForm.type === 'date' ? 'Full Day' : noShowForm.type === 'date_range' ? 'Date Range' : noShowForm.type === 'session' ? 'Session' : 'Custom Time Range'}
+                          placeholder="Select Type"
+                          onChange={(val) => {
+                            const typeMap = {
+                              'Full Day': 'date',
+                              'Date Range': 'date_range',
+                              'Session': 'session',
+                              'Custom Time Range': 'time_range'
+                            };
+                            setNoShowForm({ ...noShowForm, type: typeMap[val], date: '', startDate: '', endDate: '' });
+                            setNoShowDateWarning('');
+                          }}
+                          options={[
+                            { value: 'Full Day', label: 'Full Day' },
+                            { value: 'Date Range', label: 'Date Range' },
+                            { value: 'Session', label: 'Session (Morning/Evening)' },
+                            { value: 'Custom Time Range', label: 'Custom Time Range' }
+                          ]}
+                        />
+                      </div>
+                    </div>
+
+                     {/* Date Field (for single date types) */}
+                    {noShowForm.type !== 'date_range' && (
+                      <div className="form-group">
+                        <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                          Date
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={noShowForm.date}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val && noShowForm.doctorId) {
+                              const docObj = doctors.find(d => d.id === noShowForm.doctorId);
+                              if (docObj) {
+                                const checkDate = new Date(val);
+                                const works = isDoctorScheduledAtBranchOnDate(docObj, uBranchCanonical, checkDate);
+                                if (!works) {
+                                  const dayName = checkDate.toLocaleDateString('en-US', { weekday: 'long' });
+                                  const sched = getDoctorScheduledDaysAtBranch(docObj, uBranchCanonical);
+                                  setNoShowDateWarning(`⚠️ Dr. ${docObj.name} does not work on ${dayName}s at ${uBranchCanonical}. Scheduled days: ${sched}`);
+                                  return;
+                                } else {
+                                  setNoShowDateWarning('');
+                                }
+                              }
+                            } else {
+                              setNoShowDateWarning('');
+                            }
+                            setNoShowForm({ ...noShowForm, date: val });
+                          }}
+                          className="glass-input"
+                          style={{ width: '100%', height: '42px', margin: 0, fontSize: '0.85rem' }}
+                        />
+                        {noShowDateWarning && (
+                          <div style={{
+                            marginTop: '6px',
+                            padding: '8px 10px',
+                            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                            border: '1px solid rgba(239, 68, 68, 0.3)',
+                            borderRadius: '6px',
+                            fontSize: '0.75rem',
+                            color: '#dc2626',
+                            lineHeight: '1.4'
+                          }}>
+                            {noShowDateWarning}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Date Range Fields */}
+                    {noShowForm.type === 'date_range' && (
+                      <>
+                        <div className="form-group">
+                          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                            Start Date
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={noShowForm.startDate}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setNoShowForm({ ...noShowForm, startDate: val });
+                              setNoShowDateWarning('');
+                            }}
+                            className="glass-input"
+                            style={{ width: '100%', height: '42px', margin: 0, fontSize: '0.85rem' }}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                            End Date
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            value={noShowForm.endDate}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const startVal = noShowForm.startDate;
+                              if (val && startVal && noShowForm.doctorId) {
+                                const docObj = doctors.find(d => d.id === noShowForm.doctorId);
+                                if (docObj) {
+                                  const start = new Date(startVal);
+                                  const end = new Date(val);
+                                  let hasWorkingDay = false;
+                                  let temp = new Date(start);
+                                  while (temp <= end) {
+                                    if (isDoctorScheduledAtBranchOnDate(docObj, uBranchCanonical, temp)) {
+                                      hasWorkingDay = true;
+                                      break;
+                                    }
+                                    temp.setDate(temp.getDate() + 1);
+                                  }
+                                  if (!hasWorkingDay) {
+                                    const sched = getDoctorScheduledDaysAtBranch(docObj, uBranchCanonical);
+                                    setNoShowDateWarning(`⚠️ Dr. ${docObj.name} has no scheduled working days in this date range at ${uBranchCanonical}. Scheduled days: ${sched}`);
+                                  } else {
+                                    setNoShowDateWarning('');
+                                  }
+                                }
+                              } else {
+                                setNoShowDateWarning('');
+                              }
+                              setNoShowForm({ ...noShowForm, endDate: val });
+                            }}
+                            className="glass-input"
+                            style={{ width: '100%', height: '42px', margin: 0, fontSize: '0.85rem' }}
+                          />
+                        </div>
+                        {noShowDateWarning && (
+                          <div style={{
+                            marginTop: '-8px',
+                            padding: '8px 10px',
+                            backgroundColor: 'rgba(239, 68, 68, 0.08)',
+                            border: '1px solid rgba(239, 68, 68, 0.3)',
+                            borderRadius: '6px',
+                            fontSize: '0.75rem',
+                            color: '#dc2626',
+                            lineHeight: '1.4'
+                          }}>
+                            {noShowDateWarning}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {/* Session Selector */}
+                    {noShowForm.type === 'session' && (
+                      <div className="form-group">
+                        <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                          Select Session
+                        </label>
+                        <div style={{ display: 'flex', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0 12px', height: '42px', backgroundColor: '#fff' }}>
+                          <Clock size={16} color="var(--text-muted)" />
+                          <CustomSelect
+                            value={noShowForm.session === 'morning' ? 'Morning' : noShowForm.session === 'evening' ? 'Evening' : 'All'}
+                            placeholder="Select Session"
+                            onChange={(val) => {
+                              const sessMap = { 'Morning': 'morning', 'Evening': 'evening', 'All': 'all' };
+                              setNoShowForm({ ...noShowForm, session: sessMap[val] });
+                            }}
+                            options={[
+                              { value: 'Morning', label: 'Morning Session (Before 2 PM)' },
+                              { value: 'Evening', label: 'Evening Session (After 2 PM)' },
+                              { value: 'All', label: 'Full Day Block' }
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Time Range Fields */}
+                    {noShowForm.type === 'time_range' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                        <div className="form-group">
+                          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                            Start Time
+                          </label>
+                          <input
+                            type="time"
+                            required
+                            value={noShowForm.startTime}
+                            onChange={(e) => setNoShowForm({ ...noShowForm, startTime: e.target.value })}
+                            className="glass-input"
+                            style={{ width: '100%', height: '42px', margin: 0, fontSize: '0.85rem' }}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                            End Time
+                          </label>
+                          <input
+                            type="time"
+                            required
+                            value={noShowForm.endTime}
+                            onChange={(e) => setNoShowForm({ ...noShowForm, endTime: e.target.value })}
+                            className="glass-input"
+                            style={{ width: '100%', height: '42px', margin: 0, fontSize: '0.85rem' }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Reason */}
+                    <div className="form-group">
+                      <label style={{ fontSize: '0.75rem', fontWeight: '600', color: 'var(--text-main)', marginBottom: '4px', display: 'block' }}>
+                        Reason for Override
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Vacation, Sick Leave, Emergency"
+                        value={noShowForm.reason}
+                        onChange={(e) => setNoShowForm({ ...noShowForm, reason: e.target.value })}
+                        className="glass-input"
+                        style={{ width: '100%', height: '42px', margin: 0, fontSize: '0.85rem' }}
+                        required
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      style={{
+                        backgroundColor: 'var(--primary-color)',
+                        color: '#fff',
+                        border: 'none',
+                        height: '42px',
+                        borderRadius: '8px',
+                        fontWeight: '600',
+                        fontSize: '0.9rem',
+                        cursor: 'pointer',
+                        marginTop: '8px',
+                        transition: 'opacity 0.2s'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.opacity = '0.9'}
+                      onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
+                    >
+                      Save Override
+                    </button>
+                  </form>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* MEDIA MANAGER VIEW */}
+        {activeTab === 'media-manager' && (() => {
+          const globalF = mediaFolders.filter(f => !f.patientPhone);
+          const fItems = selectedFolderWeb ? mediaItems.filter(item => item.folderId === selectedFolderWeb.id) : [];
+
+          const handleCreateFolderWeb = async (e) => {
+            e.preventDefault();
+            if (!folderNameInput.trim()) return;
+            try {
+              await addDoc(collection(db, 'media_folders'), {
+                name: folderNameInput.trim(),
+                patientPhone: null,
+                createdAt: serverTimestamp(),
+                createdBy: 'Web Receptionist'
+              });
+              setFolderNameInput('');
+              alert('Folder created successfully.');
+            } catch (err) {
+              console.error(err);
+              alert('Failed to create folder.');
+            }
+          };
+
+          const handleDeleteFolderWeb = async (folder) => {
+            if (!window.confirm(`Are you sure you want to delete "${folder.name}" and all of its files?`)) return;
+            try {
+              // Get all items inside folder
+              const qItems = query(collection(db, 'media_items'), where('folderId', '==', folder.id));
+              const snap = await getDocs(qItems);
+              for (const docSnap of snap.docs) {
+                const data = docSnap.data();
+                if (data.storagePath) {
+                  const storageRef = ref(storage, data.storagePath);
+                  await deleteDoc(doc(db, 'media_items', docSnap.id));
+                }
+              }
+              await deleteDoc(doc(db, 'media_folders', folder.id));
+              if (selectedFolderWeb?.id === folder.id) {
+                setSelectedFolderWeb(null);
+              }
+              alert('Folder deleted.');
+            } catch (err) {
+              console.error(err);
+            }
+          };
+
+          const handleWebUpload = async (e) => {
+            const file = e.target.files[0];
+            if (!file || !selectedFolderWeb) return;
+            setUploadingFileWeb(true);
+            setUploadProgressWeb('Uploading file to Firebase Storage...');
+            try {
+              const fileExt = file.name.split('.').pop() || 'mp4';
+              const storagePath = `media_library/${selectedFolderWeb.id}/${Date.now()}_${file.name}`;
+              const storageRef = ref(storage, storagePath);
+              await uploadBytes(storageRef, file);
+              const downloadUrl = await getDownloadURL(storageRef);
+
+              await addDoc(collection(db, 'media_items'), {
+                folderId: selectedFolderWeb.id,
+                title: file.name,
+                type: file.type.startsWith('video/') ? 'video' : 'image',
+                url: downloadUrl,
+                storagePath: storagePath,
+                createdAt: serverTimestamp()
+              });
+              alert('File uploaded successfully.');
+            } catch (err) {
+              console.error(err);
+              alert('Upload failed.');
+            } finally {
+              setUploadingFileWeb(false);
+              setUploadProgressWeb('');
+            }
+          };
+
+          const handleDeleteItemWeb = async (item) => {
+            if (!window.confirm("Are you sure you want to delete this media file?")) return;
+            try {
+              await deleteDoc(doc(db, 'media_items', item.id));
+              alert('Media deleted.');
+            } catch (err) {
+              console.error(err);
+            }
+          };
+
+          return (
+            <div className="fade-in" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', color: 'var(--text-main)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>
+                  {selectedFolderWeb ? `Media: ${selectedFolderWeb.name}` : 'Global Media Manager'}
+                </h2>
+                {selectedFolderWeb && (
+                  <button onClick={() => setSelectedFolderWeb(null)} className="btn-secondary" style={{ padding: '8px 16px' }}>
+                    Back to Folders
+                  </button>
+                )}
+              </div>
+
+              {!selectedFolderWeb ? (
+                // Folder management view
+                <div style={{ display: 'flex', gap: '24px', flexWrap: 'wrap' }}>
+                  <div style={{ flex: '1.5', minWidth: '320px' }}>
+                    <div className="glass-panel" style={{ padding: '20px' }}>
+                      <h3 style={{ margin: '0 0 16px 0', fontSize: '1.1rem' }}>Global Media Folders</h3>
+                      {globalF.length === 0 ? (
+                        <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No global media folders found. Create one on the right.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
+                          {globalF.map(folder => (
+                            <div key={folder.id} className="glass-panel" style={{
+                              padding: '16px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              justifyContent: 'space-between',
+                              gap: '12px',
+                              cursor: 'pointer',
+                              border: '1px solid var(--border-color)',
+                              borderRadius: '10px'
+                            }} onClick={() => setSelectedFolderWeb(folder)}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                <FolderOpen size={24} color="var(--primary-color)" />
+                                <strong style={{ fontSize: '0.95rem' }}>{folder.name}</strong>
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                                <button onClick={(e) => { e.stopPropagation(); handleDeleteFolderWeb(folder); }} style={{
+                                  border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px'
+                                }} title="Delete Folder">
+                                  <Trash2 size={16} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ flex: '0.8', minWidth: '260px' }}>
+                    <form onSubmit={handleCreateFolderWeb} className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      <h3 style={{ margin: 0, fontSize: '1.1rem', color: 'var(--primary-color)' }}>Create Global Folder</h3>
+                      <div className="form-group">
+                        <label className="form-label">Folder Name</label>
+                        <input
+                          type="text"
+                          required
+                          value={folderNameInput}
+                          onChange={(e) => setFolderNameInput(e.target.value)}
+                          className="glass-input"
+                          placeholder="e.g. Diabetes Education"
+                          style={{ width: '100%', height: '40px', margin: 0 }}
+                        />
+                      </div>
+                      <button type="submit" className="btn-primary" style={{ height: '40px', cursor: 'pointer' }}>
+                        Create Folder
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              ) : (
+                // Folder items view
+                <div className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div>
+                      <h4 style={{ margin: 0 }}>Direct File Upload</h4>
+                      <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                        Select a local video or image file to upload directly to this folder.
+                      </p>
+                    </div>
+                    <label className="btn-primary" style={{ padding: '10px 20px', display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', margin: 0 }}>
+                      <Upload size={16} /> Upload Video / Image
+                      <input type="file" accept="video/*,image/*" style={{ display: 'none' }} disabled={uploadingFileWeb} onChange={handleWebUpload} />
+                    </label>
+                  </div>
+
+                  {uploadingFileWeb && (
+                    <div style={{ padding: '12px', background: 'rgba(37, 142, 200, 0.08)', border: '1px solid rgba(37, 142, 200, 0.3)', borderRadius: '8px', color: 'var(--secondary-color)', fontSize: '0.85rem', fontWeight: 600 }}>
+                      {uploadProgressWeb}
+                    </div>
+                  )}
+
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '20px' }}>
+                    <h4 style={{ margin: '0 0 16px 0' }}>Media Files ({fItems.length})</h4>
+                    {fItems.length === 0 ? (
+                      <div style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
+                        No media files uploaded to this folder yet.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '16px' }}>
+                        {fItems.map(item => (
+                          <div key={item.id} className="glass-panel" style={{
+                            padding: '12px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '10px',
+                            border: '1px solid var(--border-color)',
+                            borderRadius: '8px'
+                          }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              {item.type === 'video' ? <Video size={18} color="var(--primary-color)" /> : <ImageIcon size={18} color="var(--secondary-color)" />}
+                              <span style={{ fontSize: '0.85rem', fontWeight: '700', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1 }} title={item.title}>
+                                {item.title}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '6px' }}>
+                              <a href={item.url} target="_blank" rel="noreferrer" style={{ fontSize: '0.75rem', color: 'var(--secondary-color)', textDecoration: 'none', fontWeight: 'bold' }}>
+                                View / Play
+                              </a>
+                              <button onClick={() => handleDeleteItemWeb(item)} style={{
+                                border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer', padding: '4px'
+                              }}>
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })()}
@@ -3909,66 +8234,694 @@ const ReceptionDashboard = () => {
             alignItems: 'center',
             padding: '20px'
           }}>
+            <div className="glass-panel fade-in" style={{ width: '100%', maxWidth: '1000px', maxHeight: '90vh', display: 'flex', flexDirection: 'column', padding: '24px', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+                <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Coins size={22} color="var(--primary-color)" />
+                  <span>Counter Checkout: Collect Fee</span>
+                </h3>
+                <button onClick={() => { stopQrPolling(); setShowPayModal(false); setSelectedBill(null); }} style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={20} /></button>
+              </div>
+
+              <div style={{ display: 'flex', gap: '24px', flex: 1, overflow: 'hidden' }}>
+                {/* LEFT COLUMN: Patient File & Records */}
+                <div style={{ flex: '1.2', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', paddingRight: '8px' }}>
+                  {loadingPayFile ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', minHeight: '300px', gap: '12px' }}>
+                      <RefreshCw className="spin" size={32} color="var(--primary-color)" />
+                      <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>Loading Patient File & Records...</span>
+                    </div>
+                  ) : (
+                    <>
+                      {/* Patient Basic Info Card */}
+                      <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.02)' }}>
+                        <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <User size={16} /> Patient Information
+                        </h4>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '13px' }}>
+                          <div>Name: <strong style={{ color: 'var(--text-main)' }}>{selectedBill.fullName}</strong></div>
+                          <div>Phone: <span style={{ color: 'var(--text-main)' }}>{selectedBill.phone || 'N/A'}</span></div>
+                          <div>Age/Gender: <span style={{ color: 'var(--text-main)' }}>{payPatientDoc?.age || 'N/A'} yrs / {payPatientDoc?.gender || 'N/A'}</span></div>
+                          <div>Reg ID: <span style={{ color: 'var(--text-main)' }}>{payPatientDoc?.regId || 'N/A'}</span></div>
+                        </div>
+                        {payComplaint && (
+                          <div style={{ marginTop: '12px', fontSize: '13px', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '10px' }}>
+                            <span style={{ color: 'var(--text-muted)' }}>Chief Complaint:</span>
+                            <p style={{ margin: '4px 0 0 0', color: 'var(--text-main)', fontStyle: 'italic' }}>{payComplaint}</p>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Reception Notes Card */}
+                      <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.02)' }}>
+                        <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <FileText size={16} /> Receptionist Notes & Instructions
+                        </h4>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          <textarea
+                            className="glass-input"
+                            style={{ width: '100%', minHeight: '60px', resize: 'vertical', fontSize: '13px', margin: 0 }}
+                            placeholder="Add notes, follow-up instructions, or comments here..."
+                            value={payNotes}
+                            onChange={(e) => setPayNotes(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={handleUpdatePayNotes}
+                            disabled={uploadingPayPrescription}
+                            style={{ alignSelf: 'flex-end', padding: '6px 12px', fontSize: '12px', margin: 0 }}
+                          >
+                            💾 Save Notes
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Prescriptions (Upload / Remove) Card */}
+                      <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.02)' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                          <h4 style={{ margin: 0, fontSize: '14px', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Upload size={16} /> Physical Prescriptions
+                          </h4>
+                          <div>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              onChange={handleUploadPayPrescription}
+                              disabled={uploadingPayPrescription}
+                              style={{ display: 'none' }}
+                              id="pay-prescription-upload"
+                            />
+                            <label
+                              htmlFor="pay-prescription-upload"
+                              className="btn-secondary"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', padding: '6px 12px', fontSize: '12px', margin: 0 }}
+                            >
+                              <Plus size={14} /> Upload Image
+                            </label>
+                          </div>
+                        </div>
+                        {uploadingPayPrescription && (
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <RefreshCw className="spin" size={12} /> Syncing prescriptions...
+                          </div>
+                        )}
+                        {payPrescriptionUrls.length === 0 ? (
+                          <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No physical prescriptions uploaded yet.</p>
+                        ) : (
+                          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                            {payPrescriptionUrls.map((url, idx) => (
+                              <div key={idx} style={{ position: 'relative', width: '80px', height: '80px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)', background: 'rgba(0,0,0,0.1)' }}>
+                                <img
+                                  src={url}
+                                  alt={`Prescription ${idx + 1}`}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'zoom-in' }}
+                                  onClick={() => window.open(url, '_blank')}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePayPrescription(idx)}
+                                  disabled={uploadingPayPrescription}
+                                  style={{ position: 'absolute', top: '4px', right: '4px', background: 'rgba(239, 68, 68, 0.9)', border: 'none', borderRadius: '50%', width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', cursor: 'pointer', padding: 0 }}
+                                >
+                                  <X size={10} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Diet Plans (Read-Only) Card */}
+                      <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.02)' }}>
+                        <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Apple size={16} /> Diet Plans (Read-Only)
+                        </h4>
+                        {payNutritionPlans.length === 0 ? (
+                          <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No diet plans found for this patient.</p>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {payNutritionPlans.map((plan) => (
+                              <div key={plan.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '12px', background: 'rgba(255,255,255,0.01)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                                  <span style={{ fontSize: '12px', fontWeight: 'bold' }}>Plan Date: {plan.startDate || 'N/A'}</span>
+                                  <span style={{ fontSize: '10px', padding: '2px 6px', borderRadius: '4px', background: plan.paymentStatus === 'paid' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)', color: plan.paymentStatus === 'paid' ? '#10b981' : '#f59e0b', fontWeight: '700' }}>
+                                    {plan.paymentStatus?.toUpperCase()}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                                  <div>Doctor: {plan.doctorName || 'General Doctor'}</div>
+                                  <div>Deficiencies: {plan.deficiencies?.join(', ') || 'None'}</div>
+                                  <div>Disorders: {Object.keys(plan.disorders || {}).filter(k => plan.disorders[k]).join(', ') || 'None'}</div>
+                                  <div style={{ marginTop: '6px', color: 'var(--text-main)', display: 'flex', gap: '10px' }}>
+                                    <span>Height: {plan.height} cm</span>
+                                    <span>Weight: {plan.weight} kg</span>
+                                    <span>BMI: {plan.bmi}</span>
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Clinical History Card */}
+                      <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.02)' }}>
+                        <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Clock size={16} /> Clinical & Visit History
+                        </h4>
+                        {payHistory.length === 0 ? (
+                          <p style={{ margin: 0, fontSize: '12px', color: 'var(--text-muted)', fontStyle: 'italic' }}>No completed past visits found.</p>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {payHistory.map((visit) => (
+                              <div key={visit.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '10px', fontSize: '12px', background: 'rgba(255,255,255,0.01)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', marginBottom: '4px' }}>
+                                  <span>{visit.appointmentDate || visit.dateString || 'N/A'}</span>
+                                  <span style={{ color: 'var(--text-muted)' }}>{visit.doctor || 'Doctor'}</span>
+                                </div>
+                                <div>Complaint: <span style={{ color: 'var(--text-main)' }}>{visit.complaint || 'N/A'}</span></div>
+                                {visit.notes && <div style={{ color: 'var(--text-muted)', marginTop: '4px', fontStyle: 'italic' }}>Notes: {visit.notes}</div>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* RIGHT COLUMN: Billing & Payment Processing */}
+                <div style={{ flex: '0.8', display: 'flex', flexDirection: 'column', gap: '16px', overflowY: 'auto', paddingLeft: '8px', borderLeft: '1px solid var(--border-color)' }}>
+                  <div style={{ background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Billing Summary</div>
+                    
+                    {/* Consultation Only Toggle */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', margin: 0 }}>
+                        <input 
+                          type="checkbox" 
+                          checked={includeConsultation} 
+                          disabled={showBlockMessage || selectedBill.amountLocked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setIncludeConsultation(true);
+                              setIncludeMedicine(false);
+                              if (consultationFee === 0) {
+                                const consultAmt = selectedBill ? (Number(selectedBill.paymentAmount) || Number(selectedBill.consultationFee) || 500) : 500;
+                                setConsultationFee(medicineFee || consultAmt);
+                              }
+                              setMedicineFee(0);
+                            } else {
+                              setIncludeConsultation(false);
+                            }
+                          }} 
+                        />
+                        Consultation Only
+                      </label>
+                      {includeConsultation && (
+                        <input 
+                          type="number" 
+                          className="glass-input" 
+                          style={{ width: '80px', padding: '4px 8px', fontSize: '12px', margin: 0, textAlign: 'right' }} 
+                          value={consultationFee} 
+                          disabled={showBlockMessage || selectedBill.amountLocked}
+                          onChange={(e) => setConsultationFee(Number(e.target.value) || 0)} 
+                        />
+                      )}
+                    </div>
+
+                    {/* Consultation & Medicine Fee Toggle */}
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', margin: 0 }}>
+                        <input 
+                          type="checkbox" 
+                          checked={includeMedicine} 
+                          disabled={showBlockMessage || selectedBill.amountLocked}
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setIncludeMedicine(true);
+                              setIncludeConsultation(false);
+                              if (medicineFee === 0) {
+                                const consultAmt = selectedBill ? (Number(selectedBill.paymentAmount) || Number(selectedBill.consultationFee) || 500) : 500;
+                                const medAmt = selectedBill ? (Number(selectedBill.medicineFeeRequested) || 0) : 0;
+                                setMedicineFee(consultationFee || (consultAmt + medAmt));
+                              }
+                              setConsultationFee(0);
+                            } else {
+                              setIncludeMedicine(false);
+                            }
+                          }} 
+                        />
+                        Consultation &amp; Medicine Fee
+                      </label>
+                      {includeMedicine && (
+                        <input 
+                          type="number" 
+                          className="glass-input" 
+                          style={{ width: '80px', padding: '4px 8px', fontSize: '12px', margin: 0, textAlign: 'right' }} 
+                          value={medicineFee} 
+                          disabled={showBlockMessage || selectedBill.amountLocked}
+                          onChange={(e) => setMedicineFee(Number(e.target.value) || 0)} 
+                        />
+                      )}
+                    </div>
+
+                    {/* Diet Plan Fee Toggle */}
+                    {activeDietPlanId && (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: '#10b981', margin: 0 }}>
+                          <input type="checkbox" checked={includeDiet} disabled={showBlockMessage || selectedBill.amountLocked} onChange={(e) => setIncludeDiet(e.target.checked)} />
+                          Diet Plan Fee
+                        </label>
+                        {includeDiet && (
+                          <input 
+                            type="number" 
+                            className="glass-input" 
+                            style={{ width: '80px', padding: '4px 8px', fontSize: '12px', margin: 0, textAlign: 'right' }} 
+                            value={dietFee} 
+                            disabled={showBlockMessage || selectedBill.amountLocked}
+                            onChange={(e) => setDietFee(Number(e.target.value) || 0)} 
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '14px', fontWeight: 'bold' }}>Total Checkout (₹):</span>
+                      <span style={{ fontSize: '20px', fontWeight: '800', color: 'var(--primary-color)' }}>₹{customFeeAmount}</span>
+                    </div>
+
+                    {!selectedBill.amountLocked ? (
+                      <button
+                        type="button"
+                        onClick={handleLockGeneralAmount}
+                        className="btn-secondary"
+                        style={{ width: '100%', marginTop: '8px', padding: '8px', fontSize: '12px', background: 'rgba(245, 158, 11, 0.08)', border: '1px solid #d97706', color: '#d97706', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', margin: 0 }}
+                      >
+                        🔒 Lock Billing Amount
+                      </button>
+                    ) : (
+                      <div style={{ marginTop: '12px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+                        <div style={{ fontSize: '12px', color: '#10b981', fontWeight: '700', marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <span>🔒 Billing amount is locked.</span>
+                        </div>
+                        {pendingAmountRequest ? (
+                          <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', borderRadius: '8px', padding: '12px', color: '#fbbf24', fontSize: '12px' }}>
+                            <div style={{ fontWeight: 'bold', marginBottom: '4px' }}>⏳ HR Amount Change Request Pending</div>
+                            <div>Proposed Amount: <strong>₹{pendingAmountRequest.proposedAmount}</strong></div>
+                            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>Reason: {pendingAmountRequest.reason}</div>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)' }}>Request HR Change:</div>
+                            <input
+                              type="number"
+                              className="glass-input"
+                              placeholder="Proposed Amount (₹)"
+                              value={proposedNewAmount}
+                              onChange={e => setProposedNewAmount(e.target.value)}
+                              style={{ margin: 0, fontSize: '12px', padding: '6px 10px' }}
+                            />
+                            <textarea
+                              className="glass-input"
+                              placeholder="Reason for change"
+                              value={amountRequestReason}
+                              onChange={e => setAmountRequestReason(e.target.value)}
+                              style={{ margin: 0, fontSize: '12px', padding: '6px 10px', minHeight: '40px' }}
+                            />
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={handleSubmitAmountChangeRequest}
+                              disabled={isSubmittingAmountRequest}
+                              style={{ margin: 0, padding: '6px 12px', fontSize: '12px' }}
+                            >
+                              {isSubmittingAmountRequest ? 'Sending...' : '📩 Request Change to HR'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <form onSubmit={(e) => {
+                    e.preventDefault();
+                    if (paymentDetails.method === 'app') {
+                      handleSendFeeToPatient();
+                    } else if (paymentDetails.method === 'app_split') {
+                      const counterAmt = Number(paymentDetails.cashAmount);
+                      const upiAmt = Number(customFeeAmount) - counterAmt;
+                      if (!counterAmt || upiAmt <= 0) {
+                        alert('Please enter a valid counter (cash/UPI) amount. The remaining will be sent to the patient app.');
+                        return;
+                      }
+                      handleSendFeeToPatient({ counterAmount: counterAmt, upiAmount: upiAmt, counterMethod: paymentDetails.splitCounterMethod || 'cash' });
+                    } else {
+                      handleCollectPayment(e);
+                    }
+                  }}>
+                    <div className="form-group">
+                      <label className="form-label">Payment Method</label>
+                      <select
+                        className="glass-input"
+                        value={paymentDetails.method}
+                        disabled={showBlockMessage}
+                        onChange={e => {
+                          stopQrPolling();
+                          setPaymentDetails({ ...paymentDetails, method: e.target.value });
+                        }}
+                      >
+                        {selectedBill.source === 'appointments' ? (
+                          <>
+                            <option value="app">📱 Send Full Amount to Patient App</option>
+                            <option value="app_split">💰 Split: Collect Part at Counter + Send Rest to App</option>
+                            <option value="cash">Cash (Collected at Counter)</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="cash">Cash</option>
+                            <option value="razorpay_qr">UPI (Razorpay QR Code)</option>
+                            <option value="split">Split Payment (Cash + UPI)</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    {paymentDetails.method === 'app' && (
+                      <div className="fade-in" style={{ marginTop: '16px' }}>
+                        <div style={{ background: 'rgba(37, 142, 200, 0.1)', border: '1px solid rgba(37, 142, 200, 0.2)', borderRadius: '12px', padding: '16px', marginBottom: '4px' }}>
+                          <div style={{ fontSize: '13px', color: 'var(--primary-color)', fontWeight: '700', marginBottom: '6px' }}>📱 Send to Patient App</div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.6' }}>
+                            The patient will get an instant notification and can pay <strong>₹{customFeeAmount}</strong> via Razorpay in the Patient App.
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {paymentDetails.method === 'app_split' && (
+                      <div className="fade-in" style={{ marginTop: '16px' }}>
+                        <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', borderRadius: '12px', padding: '16px', marginBottom: '12px' }}>
+                          <div style={{ fontSize: '13px', color: '#d97706', fontWeight: '700', marginBottom: '4px' }}>💰 Split: Counter + App</div>
+                          <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
+                            Enter what was collected at the counter. The remaining will be sent as a payment request to the patient app.
+                          </div>
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                          <div className="form-group">
+                            <label className="form-label">Counter Method</label>
+                            <select
+                              className="glass-input"
+                              value={paymentDetails.splitCounterMethod || 'cash'}
+                              onChange={e => setPaymentDetails({ ...paymentDetails, splitCounterMethod: e.target.value })}
+                            >
+                              <option value="cash">Cash</option>
+                              <option value="upi">UPI</option>
+                              <option value="card">Card</option>
+                            </select>
+                          </div>
+                          <div className="form-group">
+                            <label className="form-label">Collected at Counter (₹)</label>
+                            <input
+                              type="number"
+                              required
+                              className="glass-input"
+                              placeholder="e.g. 200"
+                              value={paymentDetails.cashAmount}
+                              onChange={e => setPaymentDetails({ ...paymentDetails, cashAmount: e.target.value })}
+                            />
+                          </div>
+                        </div>
+                        {paymentDetails.cashAmount && Number(customFeeAmount) - Number(paymentDetails.cashAmount) > 0 && (
+                          <div style={{ fontSize: '13px', color: '#0284c7', fontWeight: '700', marginTop: '6px', padding: '8px 12px', background: 'rgba(2, 132, 199, 0.08)', borderRadius: '8px' }}>
+                            📱 ₹{Number(customFeeAmount) - Number(paymentDetails.cashAmount)} will be sent to patient app
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {paymentDetails.method === 'split' && (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
+                        <div className="form-group">
+                          <label className="form-label">Cash collected (₹)</label>
+                          <input
+                            type="number"
+                            required
+                            className="glass-input"
+                            value={paymentDetails.cashAmount}
+                            onChange={e => {
+                              const cash = e.target.value;
+                              const upi = Math.max(0, Number(customFeeAmount) - Number(cash));
+                              setPaymentDetails({ ...paymentDetails, cashAmount: cash, upiAmount: upi > 0 ? String(upi) : '' });
+                            }}
+                          />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">UPI collected (₹)</label>
+                          <input
+                            type="number"
+                            required
+                            className="glass-input"
+                            value={paymentDetails.upiAmount}
+                            onChange={e => {
+                              const upi = e.target.value;
+                              const cash = Math.max(0, Number(customFeeAmount) - Number(upi));
+                              setPaymentDetails({ ...paymentDetails, upiAmount: upi, cashAmount: cash > 0 ? String(cash) : '' });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {showBlockMessage ? (
+                      <div style={{ marginTop: '20px', padding: '16px', background: 'rgba(239, 68, 68, 0.08)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+                        <div style={{ fontSize: '13px', color: '#f87171', fontWeight: '700', textAlign: 'center' }}>
+                          ⚠️ Checkout Restricted: Payment already completed for this visit.
+                        </div>
+                        {unlockRequest?.status === 'pending' ? (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#fbbf24', fontSize: '12px', fontWeight: '600' }}>
+                            <RefreshCw className="spin" size={14} /> Request pending HR approval...
+                          </div>
+                        ) : (
+                          <>
+                            {unlockRequest?.status === 'rejected' && (
+                              <div style={{ fontSize: '11px', color: '#f87171', fontStyle: 'italic', textAlign: 'center' }}>
+                                Previous unlock request was rejected by HR.
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              disabled={requestingUnlock}
+                              onClick={handleRequestUnlock}
+                              style={{ width: '100%', padding: '10px 16px', fontSize: '13px', background: 'var(--primary-color)', borderColor: 'var(--primary-color)' }}
+                            >
+                              {requestingUnlock ? 'Sending Request...' : '🔑 Request HR Unlock Approval'}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        {isPaid && isUnlocked && (
+                          <div style={{ marginTop: '12px', marginBottom: '12px', padding: '8px 12px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '8px', color: '#34d399', fontSize: '12px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            ✓ HR Approved: Additional checkout unlocked.
+                          </div>
+                        )}
+
+                        {paymentDetails.method === 'razorpay_qr' && (
+                          <div style={{ marginTop: '16px', textAlign: 'center', background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '12px' }}>
+                            {!razorpayQrCode ? (
+                              <button
+                                type="button"
+                                onClick={generateRazorpayQR}
+                                className="btn-primary"
+                                disabled={loadingQr || !!pendingAmountRequest}
+                                style={{ width: '100%', padding: '10px', fontSize: '13px' }}
+                              >
+                                {loadingQr ? 'Generating QR Code...' : '⚡ Generate UPI QR Code'}
+                              </button>
+                            ) : (
+                              <div>
+                                <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>Scan the QR code below to pay</p>
+                                <img
+                                  src={razorpayQrCode.image_url}
+                                  alt="UPI QR Code"
+                                  style={{ width: '180px', height: '180px', margin: '8px auto', display: 'block', borderRadius: '8px', border: '5px solid #fff' }}
+                                />
+                                <p style={{ fontSize: '11px', color: '#60a5fa', margin: '8px 0' }}>
+                                  ⏳ Waiting for payment confirmation...
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={stopQrPolling}
+                                  className="btn-secondary"
+                                  style={{ width: '100%', marginTop: '8px', fontSize: '12px', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                                >
+                                  Cancel QR Payment
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {paymentDetails.method !== 'razorpay_qr' && (
+                          <button type="submit" className="btn-primary" disabled={processingRzp || !!pendingAmountRequest} style={{ width: '100%', marginTop: '20px' }}>
+                            {paymentDetails.method === 'razorpay_checkout'
+                              ? (processingRzp ? 'Opening Checkout...' : '⚡ Launch Razorpay Checkout')
+                              : paymentDetails.method === 'app'
+                                ? '📱 Send Payment Request to Patient App'
+                                : paymentDetails.method === 'app_split'
+                                  ? '💰 Confirm Counter Collection + Send Balance to App'
+                                  : '✅ Mark Bill as Paid'}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </form>
+
+                  {/* Print Invoice shortcut for already-paid bills */}
+                  {selectedBill?.paymentStatus === 'paid' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => generatePaymentInvoice({
+                          patientName: selectedBill.fullName || selectedBill.patientName || 'Patient',
+                          phone: selectedBill.phone || 'N/A',
+                          doctor: selectedBill.doctor || selectedBill.doctorName || 'General Doctor',
+                          branch: selectedBill.branchName || userData?.branchName || 'Clinic',
+                          date: selectedBill.appointmentDate || selectedBill.dateString || '',
+                          timeSlot: selectedBill.appointmentTime || selectedBill.timeSlot || 'N/A',
+                          amountPaid: selectedBill.amountPaid || selectedBill.paymentAmount || customFeeAmount,
+                          method: selectedBill.paymentMethod || 'cash',
+                          paymentId: selectedBill.paymentId || '',
+                          isSplit: selectedBill.paymentMethod === 'split',
+                          splitDetails: selectedBill.paymentSplitDetails || null
+                        })}
+                        style={{ width: '100%', marginTop: '10px', padding: '10px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.3)', borderRadius: '8px', color: '#10b981', fontWeight: '700', fontSize: '13px', cursor: 'pointer' }}
+                      >
+                        🖨️ Print Invoice / Receipt
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleShareReceiptWhatsApp(selectedBill)}
+                        style={{ width: '100%', marginTop: '8px', padding: '10px', background: 'rgba(37,211,102,0.1)', border: '1px solid rgba(37,211,102,0.3)', borderRadius: '8px', color: '#25d366', fontWeight: '700', fontSize: '13px', cursor: 'pointer' }}
+                      >
+                        💬 Share Receipt on WhatsApp
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Nutrition Pay Modal */}
+        {showNutritionPayModal && selectedNutritionPayPlan && (
+          <div className="modal-backdrop" style={{
+            display: 'flex',
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: '100%',
+            backgroundColor: 'rgba(15, 23, 42, 0.6)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            zIndex: 1000,
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: '20px'
+          }}>
             <div className="glass-panel fade-in" style={{ width: '100%', maxWidth: '400px', padding: '30px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <h3>Collect Fee</h3>
-                <button onClick={() => { stopQrPolling(); setShowPayModal(false); setSelectedBill(null); }} style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={20} /></button>
+                <h3>Collect Nutrition Fee</h3>
+                <button onClick={() => { setShowNutritionPayModal(false); setSelectedNutritionPayPlan(null); }} style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={20} /></button>
               </div>
               <div style={{ background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '8px', marginBottom: '20px' }}>
                 <div style={{ fontSize: '13px', color: 'var(--text-muted)' }}>Patient Name</div>
-                <div style={{ fontSize: '16px', fontWeight: 'bold', margin: '4px 0 10px 0' }}>{selectedBill.fullName}</div>
+                <div style={{ fontSize: '16px', fontWeight: 'bold', margin: '4px 0 10px 0' }}>{selectedNutritionPayPlan.patientName}</div>
                 <div style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '4px' }}>Amount Due (₹)</div>
-                <input
-                  type="number"
-                  className="glass-input"
-                  style={{ fontSize: '18px', fontWeight: '800', color: 'var(--primary-color)', width: '100%' }}
-                  value={customFeeAmount}
-                  onChange={(e) => {
-                    stopQrPolling();
-                    setCustomFeeAmount(e.target.value);
-                  }}
-                />
+                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                  <input
+                    type="number"
+                    className="glass-input"
+                    style={{ fontSize: '18px', fontWeight: '800', color: 'var(--primary-color)', width: '100%', backgroundColor: selectedNutritionPayPlan.amountLocked ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)', margin: 0 }}
+                    value={customFeeAmount}
+                    disabled={selectedNutritionPayPlan.amountLocked}
+                    onChange={(e) => setCustomFeeAmount(e.target.value)}
+                  />
+                  {!selectedNutritionPayPlan.amountLocked && (
+                    <button
+                      type="button"
+                      onClick={handleLockNutritionAmount}
+                      className="btn-secondary"
+                      style={{ margin: 0, padding: '10px 14px', whiteSpace: 'nowrap', fontSize: '12px' }}
+                    >
+                      🔒 Lock
+                    </button>
+                  )}
+                </div>
+
+                {/* Nutrition HR Request Controls */}
+                {selectedNutritionPayPlan.amountLocked && (
+                  <div style={{ marginTop: '12px', borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '12px' }}>
+                    <div style={{ fontSize: '11px', color: '#10b981', fontWeight: '700', marginBottom: '8px' }}>
+                      🔒 Billing amount is locked.
+                    </div>
+                    {pendingAmountRequest ? (
+                      <div style={{ background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', borderRadius: '8px', padding: '10px', color: '#fbbf24', fontSize: '11px' }}>
+                        <div style={{ fontWeight: 'bold', marginBottom: '2px' }}>⏳ HR Change Request Pending</div>
+                        <div>Proposed Amount: <strong>₹{pendingAmountRequest.proposedAmount}</strong></div>
+                        <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginTop: '2px' }}>Reason: {pendingAmountRequest.reason}</div>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: '600', color: 'var(--text-muted)' }}>Request HR Change:</div>
+                        <input
+                          type="number"
+                          className="glass-input"
+                          placeholder="Proposed Amount (₹)"
+                          value={proposedNewAmount}
+                          onChange={e => setProposedNewAmount(e.target.value)}
+                          style={{ margin: 0, fontSize: '11px', padding: '6px 8px' }}
+                        />
+                        <textarea
+                          className="glass-input"
+                          placeholder="Reason for change"
+                          value={amountRequestReason}
+                          onChange={e => setAmountRequestReason(e.target.value)}
+                          style={{ margin: 0, fontSize: '11px', padding: '6px 8px', minHeight: '35px' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={handleSubmitAmountChangeRequest}
+                          disabled={isSubmittingAmountRequest}
+                          style={{ margin: 0, padding: '5px 10px', fontSize: '11px', width: '100%' }}
+                        >
+                          {isSubmittingAmountRequest ? 'Sending...' : '📩 Request Change to HR'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <form onSubmit={(e) => {
-                e.preventDefault();
-                if (paymentDetails.method === 'app') {
-                  handleSendFeeToPatient();
-                } else {
-                  handleCollectPayment(e);
-                }
-              }}>
+              <form onSubmit={handleCollectNutritionPayment}>
                 <div className="form-group">
                   <label className="form-label">Payment Method</label>
                   <select
                     className="glass-input"
                     value={paymentDetails.method}
-                    onChange={e => {
-                      stopQrPolling();
-                      setPaymentDetails({ ...paymentDetails, method: e.target.value });
-                    }}
+                    onChange={e => setPaymentDetails({ ...paymentDetails, method: e.target.value })}
                   >
-                    <option value="cash">Cash</option>
-                    <option value="razorpay_checkout">Razorpay Checkout (Card/Netbanking/UPI)</option>
-                    <option value="razorpay_qr">Razorpay UPI QR Code</option>
                     <option value="upi">Manual UPI / QR Scanner</option>
+                    <option value="cash">Cash</option>
                     <option value="split">Split Payment (Cash + UPI)</option>
-                    {selectedBill.source === 'appointments' && (
-                      <option value="app">Send Payment Prompt to Patient App</option>
-                    )}
                   </select>
                 </div>
-
-                {paymentDetails.method === 'app' && (
-                  <div className="fade-in" style={{ marginTop: '16px' }}>
-                    <div style={{ background: 'rgba(37, 142, 200, 0.1)', border: '1px solid rgba(37, 142, 200, 0.2)', borderRadius: '12px', padding: '16px', marginBottom: '20px' }}>
-                      <div style={{ fontSize: '13px', color: 'var(--primary-color)', fontWeight: '700', marginBottom: '6px' }}>App Booking Flow</div>
-                      <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.6' }}>
-                        Click below to notify the patient to pay <strong>₹{customFeeAmount}</strong> via the Patient App. The patient will receive a push notification instantly and can pay via Razorpay.
-                      </div>
-                    </div>
-                  </div>
-                )}
 
                 {paymentDetails.method === 'split' && (
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginTop: '12px' }}>
@@ -4003,55 +8956,415 @@ const ReceptionDashboard = () => {
                   </div>
                 )}
 
-                {paymentDetails.method === 'razorpay_qr' && (
-                  <div style={{ marginTop: '16px', textAlign: 'center', background: 'rgba(255,255,255,0.05)', padding: '16px', borderRadius: '12px' }}>
-                    {!razorpayQrCode ? (
-                      <button
-                        type="button"
-                        onClick={generateRazorpayQR}
-                        className="btn-primary"
-                        disabled={loadingQr}
-                        style={{ width: '100%', padding: '10px', fontSize: '13px' }}
-                      >
-                        {loadingQr ? 'Generating QR Code...' : '⚡ Generate UPI QR Code'}
-                      </button>
-                    ) : (
-                      <div>
-                        <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>Scan the QR code below to pay</p>
-                        <img
-                          src={razorpayQrCode.image_url}
-                          alt="UPI QR Code"
-                          style={{ width: '180px', height: '180px', margin: '8px auto', display: 'block', borderRadius: '8px', border: '5px solid #fff' }}
-                        />
-                        <p style={{ fontSize: '11px', color: '#60a5fa', margin: '8px 0' }}>
-                          ⏳ Waiting for payment confirmation...
-                        </p>
-                        <button
-                          type="button"
-                          onClick={stopQrPolling}
-                          className="btn-secondary"
-                          style={{ width: '100%', marginTop: '8px', fontSize: '12px', borderColor: 'var(--danger)', color: 'var(--danger)' }}
-                        >
-                          Cancel QR Payment
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {paymentDetails.method !== 'razorpay_qr' && (
-                  <button type="submit" className="btn-primary" disabled={processingRzp} style={{ width: '100%', marginTop: '20px' }}>
-                    {paymentDetails.method === 'razorpay_checkout'
-                      ? (processingRzp ? 'Opening Checkout...' : '⚡ Launch Razorpay Checkout')
-                      : paymentDetails.method === 'app'
-                        ? 'Send Prompt to Patient App'
-                        : 'Mark Bill as Paid'}
-                  </button>
-                )}
+                <button type="submit" className="btn-primary" disabled={!!pendingAmountRequest} style={{ width: '100%', marginTop: '20px' }}>
+                  ✅ Mark Nutrition Bill as Paid
+                </button>
               </form>
             </div>
           </div>
         )}
+
+        {/* Nutrition Edit Modal */}
+        {showNutritionEditModal && selectedNutritionPlan && (() => {
+          const isDietPlanEditable = selectedNutritionPlan.paymentStatus !== 'paid' && userData?.role !== 'receptionist';
+          return (
+            <div className="modal-backdrop" style={{
+              display: 'flex',
+              position: 'fixed',
+              top: 0,
+              left: 0,
+              width: '100%',
+              height: '100%',
+              backgroundColor: 'rgba(15, 23, 42, 0.6)',
+              backdropFilter: 'blur(8px)',
+              WebkitBackdropFilter: 'blur(8px)',
+              zIndex: 1000,
+              justifyContent: 'center',
+              alignItems: 'center',
+              padding: '20px'
+            }}>
+              <div className="glass-panel fade-in" style={{ width: '95%', maxWidth: '1200px', maxHeight: '90vh', overflowY: 'auto', padding: '30px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                  <h3>{!isDietPlanEditable ? 'View' : 'Edit'} Nutrition Plan ({selectedNutritionPlan.patientName})</h3>
+                  <button onClick={() => { setShowNutritionEditModal(false); setSelectedNutritionPlan(null); }} style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={20} /></button>
+                </div>
+
+                <form onSubmit={handleSaveNutritionEdit}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                    <div className="form-group">
+                      <label className="form-label">Age</label>
+                      <input type="number" required className="glass-input" value={editNutritionAge} onChange={(e) => setEditNutritionAge(e.target.value)} disabled={!isDietPlanEditable} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Height (cm)</label>
+                      <input type="number" required className="glass-input" value={editNutritionHeight} onChange={(e) => setEditNutritionHeight(e.target.value)} disabled={!isDietPlanEditable} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Weight (kg)</label>
+                      <input type="number" required className="glass-input" value={editNutritionWeight} onChange={(e) => setEditNutritionWeight(e.target.value)} disabled={!isDietPlanEditable} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">BMI</label>
+                      <input type="text" readOnly className="glass-input" value={editNutritionBmi} style={{ backgroundColor: 'rgba(255,255,255,0.05)' }} />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '16px' }}>
+                    {/* Deficiencies Checklist */}
+                    <div className="glass-panel" style={{ padding: '16px' }}>
+                      <h4 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-color)', marginBottom: '10px' }}>Deficiencies checklist</h4>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                        {["Vitamin A", "Vitamin B", "Vitamin C", "Vitamin D", "Vitamin E", "Vitamin K", "Calcium", "Potassium", "Magnesium", "Zinc", "Iron"].map(def => {
+                          const isChecked = editNutritionDeficiencies.includes(def);
+                          return (
+                            <label key={def} style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--text-main)', cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                disabled={!isDietPlanEditable}
+                                onChange={() => {
+                                  if (isChecked) {
+                                    setEditNutritionDeficiencies(prev => prev.filter(x => x !== def));
+                                  } else {
+                                    setEditNutritionDeficiencies(prev => [...prev, def]);
+                                  }
+                                }}
+                              />
+                              {def}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Disorders Switch */}
+                    <div className="glass-panel" style={{ padding: '16px' }}>
+                      <h4 style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--primary-color)', marginBottom: '10px' }}>Health Disorders</h4>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '13px', cursor: 'pointer' }}>
+                          <span>Sugar / Diabetes (Prefills millets/brown rice)</span>
+                          <input
+                            type="checkbox"
+                            checked={editNutritionDisorders.sugar}
+                            disabled={!isDietPlanEditable}
+                            onChange={(e) => setEditNutritionDisorders(prev => ({ ...prev, sugar: e.target.checked }))}
+                          />
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '13px', cursor: 'pointer' }}>
+                          <span>High BP / Hypertension (Annotates low sodium)</span>
+                          <input
+                            type="checkbox"
+                            checked={editNutritionDisorders.bp}
+                            disabled={!isDietPlanEditable}
+                            onChange={(e) => setEditNutritionDisorders(prev => ({ ...prev, bp: e.target.checked }))}
+                          />
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '13px', cursor: 'pointer' }}>
+                          <span>Thyroid Disorder (Replaces cruciferous/soya)</span>
+                          <input
+                            type="checkbox"
+                            checked={editNutritionDisorders.thyroid}
+                            disabled={!isDietPlanEditable}
+                            onChange={(e) => setEditNutritionDisorders(prev => ({ ...prev, thyroid: e.target.checked }))}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                    <div className="form-group">
+                      <label className="form-label">Other Diseases/Disorders</label>
+                      <input type="text" className="glass-input" value={editNutritionOtherDiseases} onChange={(e) => setEditNutritionOtherDiseases(e.target.value)} disabled={!isDietPlanEditable} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Symptoms/Signs</label>
+                      <input type="text" className="glass-input" value={editNutritionSymptoms} onChange={(e) => setEditNutritionSymptoms(e.target.value)} disabled={!isDietPlanEditable} />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                    <div className="form-group">
+                      <label className="form-label">Foods to Eat</label>
+                      <textarea rows="3" className="glass-input" value={editNutritionEat} onChange={(e) => setEditNutritionEat(e.target.value)} style={{ resize: 'vertical' }} disabled={!isDietPlanEditable} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Foods to Avoid</label>
+                      <textarea rows="3" className="glass-input" value={editNutritionAvoid} onChange={(e) => setEditNutritionAvoid(e.target.value)} style={{ resize: 'vertical' }} disabled={!isDietPlanEditable} />
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ maxWidth: '200px', marginBottom: '20px' }}>
+                    <label className="form-label">Fee Amount (₹)</label>
+                    <input type="number" required className="glass-input" value={editNutritionAmount} onChange={(e) => setEditNutritionAmount(e.target.value)} disabled={true} style={{ backgroundColor: 'rgba(255,255,255,0.05)' }} />
+                  </div>
+
+                  {/* 30-Day Grid Section */}
+                  <div style={{ marginBottom: '24px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '10px' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <FileText size={18} color="var(--primary-color)" />
+                        <h4 style={{ margin: 0, fontWeight: 700 }}>30-Day Diet Plan Menu</h4>
+                      </span>
+                      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingMealsModalOpen(true)}
+                          className="btn-secondary"
+                          style={{ padding: '6px 12px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}
+                        >
+                          <Maximize2 size={14} /> Expand / Edit Popup
+                        </button>
+                        {isDietPlanEditable && (
+                          <button
+                            type="button"
+                            onClick={handleRegenerateNutritionMeals}
+                            className="btn-secondary"
+                            style={{ padding: '6px 12px', fontSize: '12px', borderColor: 'var(--primary-color)', color: 'var(--primary-color)' }}
+                          >
+                            ⚡ Prefill/Regenerate Diet Grid
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ maxHeight: '300px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+                      <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+                        <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-main)', zIndex: 10 }}>
+                          <tr>
+                            <th style={{ padding: '8px', fontSize: '12px', width: '50px' }}>Day</th>
+                            <th style={{ padding: '8px', fontSize: '12px' }}>Breakfast</th>
+                            <th style={{ padding: '8px', fontSize: '12px' }}>Lunch</th>
+                            <th style={{ padding: '8px', fontSize: '12px' }}>Snacks</th>
+                            <th style={{ padding: '8px', fontSize: '12px' }}>Dinner</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {editNutritionMeals.map((meal) => (
+                            <tr key={meal.dayNumber}>
+                              <td style={{ textAlign: 'center', fontWeight: 'bold', fontSize: '12px', padding: '4px' }}>{meal.dayNumber}</td>
+                              <td style={{ padding: '4px' }}>
+                                <textarea
+                                  className="glass-input"
+                                  style={{ padding: '4px 8px', fontSize: '11px', width: '100%', outline: 'none', resize: 'none', height: '48px', border: 'none', background: 'transparent', color: 'var(--text-main)', lineHeight: '1.25', display: 'block', margin: 0 }}
+                                  value={meal.breakfast}
+                                  disabled={!isDietPlanEditable}
+                                  onChange={(e) => {
+                                    const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, breakfast: e.target.value } : m);
+                                    setEditNutritionMeals(updated);
+                                  }}
+                                />
+                              </td>
+                              <td style={{ padding: '4px' }}>
+                                <textarea
+                                  className="glass-input"
+                                  style={{ padding: '4px 8px', fontSize: '11px', width: '100%', outline: 'none', resize: 'none', height: '48px', border: 'none', background: 'transparent', color: 'var(--text-main)', lineHeight: '1.25', display: 'block', margin: 0 }}
+                                  value={meal.lunch}
+                                  disabled={!isDietPlanEditable}
+                                  onChange={(e) => {
+                                    const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, lunch: e.target.value } : m);
+                                    setEditNutritionMeals(updated);
+                                  }}
+                                />
+                              </td>
+                              <td style={{ padding: '4px' }}>
+                                <textarea
+                                  className="glass-input"
+                                  style={{ padding: '4px 8px', fontSize: '11px', width: '100%', outline: 'none', resize: 'none', height: '48px', border: 'none', background: 'transparent', color: 'var(--text-main)', lineHeight: '1.25', display: 'block', margin: 0 }}
+                                  value={meal.snacks}
+                                  disabled={!isDietPlanEditable}
+                                  onChange={(e) => {
+                                    const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, snacks: e.target.value } : m);
+                                    setEditNutritionMeals(updated);
+                                  }}
+                                />
+                              </td>
+                              <td style={{ padding: '4px' }}>
+                                <textarea
+                                  className="glass-input"
+                                  style={{ padding: '4px 8px', fontSize: '11px', width: '100%', outline: 'none', resize: 'none', height: '48px', border: 'none', background: 'transparent', color: 'var(--text-main)', lineHeight: '1.25', display: 'block', margin: 0 }}
+                                  value={meal.dinner}
+                                  disabled={!isDietPlanEditable}
+                                  onChange={(e) => {
+                                    const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, dinner: e.target.value } : m);
+                                    setEditNutritionMeals(updated);
+                                  }}
+                                />
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      onClick={() => { setShowNutritionEditModal(false); setSelectedNutritionPlan(null); }}
+                      className="btn-secondary"
+                      style={{ padding: '10px 20px' }}
+                    >
+                      {!isDietPlanEditable ? 'Close' : 'Cancel'}
+                    </button>
+                    {isDietPlanEditable && (
+                      <button
+                        type="submit"
+                        className="btn-primary"
+                        disabled={savingNutritionEdit}
+                        style={{ padding: '10px 24px' }}
+                      >
+                        {savingNutritionEdit ? 'Saving Plan...' : 'Save Diet Plan Changes'}
+                      </button>
+                    )}
+                  </div>
+                </form>
+
+                {/* Pop-up modal for editing / viewing meals list */}
+                {isEditingMealsModalOpen && (
+                  <div className="modal-overlay" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2000 }} onClick={() => setIsEditingMealsModalOpen(false)}>
+                    <div className="glass-panel slide-in" style={{ width: '95%', maxWidth: '1200px', maxHeight: '85vh', overflowY: 'auto', padding: '30px 30px 30px 15px', position: 'relative', background: '#fff' }} onClick={e => e.stopPropagation()}>
+                      <button type="button" onClick={() => setIsEditingMealsModalOpen(false)} style={{ position: 'absolute', top: '20px', right: '20px', background: 'var(--bg-light)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <X size={20} />
+                      </button>
+                      <h2 style={{ marginBottom: '10px', color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Apple size={24} color="var(--primary-color)" />
+                        30-Day Diet Plan for {selectedNutritionPlan?.patientName || 'Patient'}
+                      </h2>
+                      <p style={{ color: 'var(--text-muted)', fontSize: '13px', marginBottom: '20px' }}>
+                        {!isDietPlanEditable ? 'View-only mode. Payment has been processed.' : 'You can view and edit any meal cell in the grid below.'}
+                      </p>
+
+                      <div className="table-container" style={{ border: '1px solid var(--border-color)', borderRadius: '8px', maxHeight: '55vh', overflowY: 'auto' }}>
+                        <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+                          <thead style={{ position: 'sticky', top: 0, background: '#fff', zIndex: 10 }}>
+                            <tr style={{ background: 'var(--bg-main)' }}>
+                              <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)', width: '70px', textAlign: 'center' }}>Day</th>
+                              <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)' }}>Breakfast</th>
+                              <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)' }}>Lunch</th>
+                              <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)' }}>Snacks</th>
+                              <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-muted)' }}>Dinner</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {editNutritionMeals.map((meal) => (
+                              <tr key={meal.dayNumber}>
+                                <td style={{ padding: '8px 12px', fontWeight: 'bold', fontSize: '12px', textAlign: 'center', color: 'var(--text-main)', borderBottom: '1px solid var(--border-color)' }}>Day {meal.dayNumber}</td>
+                                <td style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-color)' }}>
+                                  <textarea
+                                    className="glass-input"
+                                    style={{
+                                      width: '100%',
+                                      minHeight: '70px',
+                                      padding: '8px',
+                                      fontSize: '12px',
+                                      borderRadius: '6px',
+                                      border: '1px solid var(--border-color)',
+                                      backgroundColor: 'rgba(255,255,255,0.05)',
+                                      color: 'var(--text-main)',
+                                      resize: 'vertical',
+                                      lineHeight: '1.4'
+                                    }}
+                                    value={meal.breakfast || ''}
+                                    disabled={!isDietPlanEditable}
+                                    onChange={(e) => {
+                                      const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, breakfast: e.target.value } : m);
+                                      setEditNutritionMeals(updated);
+                                    }}
+                                  />
+                                </td>
+                                <td style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-color)' }}>
+                                  <textarea
+                                    className="glass-input"
+                                    style={{
+                                      width: '100%',
+                                      minHeight: '70px',
+                                      padding: '8px',
+                                      fontSize: '12px',
+                                      borderRadius: '6px',
+                                      border: '1px solid var(--border-color)',
+                                      backgroundColor: 'rgba(255,255,255,0.05)',
+                                      color: 'var(--text-main)',
+                                      resize: 'vertical',
+                                      lineHeight: '1.4'
+                                    }}
+                                    value={meal.lunch || ''}
+                                    disabled={!isDietPlanEditable}
+                                    onChange={(e) => {
+                                      const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, lunch: e.target.value } : m);
+                                      setEditNutritionMeals(updated);
+                                    }}
+                                  />
+                                </td>
+                                <td style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-color)' }}>
+                                  <textarea
+                                    className="glass-input"
+                                    style={{
+                                      width: '100%',
+                                      minHeight: '70px',
+                                      padding: '8px',
+                                      fontSize: '12px',
+                                      borderRadius: '6px',
+                                      border: '1px solid var(--border-color)',
+                                      backgroundColor: 'rgba(255,255,255,0.05)',
+                                      color: 'var(--text-main)',
+                                      resize: 'vertical',
+                                      lineHeight: '1.4'
+                                    }}
+                                    value={meal.snacks || ''}
+                                    disabled={!isDietPlanEditable}
+                                    onChange={(e) => {
+                                      const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, snacks: e.target.value } : m);
+                                      setEditNutritionMeals(updated);
+                                    }}
+                                  />
+                                </td>
+                                <td style={{ padding: '8px 12px', borderBottom: '1px solid var(--border-color)' }}>
+                                  <textarea
+                                    className="glass-input"
+                                    style={{
+                                      width: '100%',
+                                      minHeight: '70px',
+                                      padding: '8px',
+                                      fontSize: '12px',
+                                      borderRadius: '6px',
+                                      border: '1px solid var(--border-color)',
+                                      backgroundColor: 'rgba(255,255,255,0.05)',
+                                      color: 'var(--text-main)',
+                                      resize: 'vertical',
+                                      lineHeight: '1.4'
+                                    }}
+                                    value={meal.dinner || ''}
+                                    disabled={!isDietPlanEditable}
+                                    onChange={(e) => {
+                                      const updated = editNutritionMeals.map(m => m.dayNumber === meal.dayNumber ? { ...m, dinner: e.target.value } : m);
+                                      setEditNutritionMeals(updated);
+                                    }}
+                                  />
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          style={{ padding: '10px 24px' }}
+                          onClick={() => setIsEditingMealsModalOpen(false)}
+                        >
+                          {!isDietPlanEditable ? 'Close' : 'Done / Save Grid'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Patient File Modal */}
         {showPatientFileModal && selectedPatientFile && (
@@ -4073,7 +9386,14 @@ const ReceptionDashboard = () => {
             <div className="glass-panel fade-in" style={{ width: '100%', maxWidth: '850px', maxHeight: '90vh', overflowY: 'auto', padding: '30px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '14px' }}>
                 <h3 style={{ margin: 0, fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <User size={20} color="var(--primary-color)" /> Patient File: {selectedPatientFile.fullName}
+                  <User size={20} color="var(--primary-color)" />
+                  <span>Patient File: {selectedPatientFile.fullName}</span>
+                  {(selectedPatientFile.isOnline || selectedPatientFile.source === 'appointments' || selectedPatientFile._type === 'online' || selectedPatientFile.source === 'UserApp' || selectedPatientFile.source === 'Patient App' || selectedPatientFile.raw?.source === 'appointments' || selectedPatientFile.raw?.source === 'UserApp' || selectedPatientFile.raw?.source === 'Patient App') && (
+                    <span style={{ fontSize: '9px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '2px 6px', borderRadius: '4px', display: 'inline-block', fontWeight: '800' }}>APP</span>
+                  )}
+                  {(selectedPatientFile.packageId || (selectedPatientFile.phone && activePackageMap.has(selectedPatientFile.phone.replace(/\D/g, '').slice(-10)))) && (
+                    <span style={{ fontSize: '9px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '2px 6px', borderRadius: '4px', display: 'inline-block', fontWeight: '800' }}>PKG</span>
+                  )}
                 </h3>
                 <button
                   onClick={() => { setShowPatientFileModal(false); setSelectedPatientFile(null); }}
@@ -4246,81 +9566,325 @@ const ReceptionDashboard = () => {
                       </div>
 
                     </div>
-                    {/* Right Column: Physical Prescription */}
-                    <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--primary-color)' }}>Physical Prescription</h4>
-                        {!(selectedPatientFile.status === 'done' || selectedPatientFile.paymentStatus === 'paid') && (
-                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '11px', fontWeight: '600', color: '#fff', background: 'var(--primary-color)', padding: '6px 12px', borderRadius: '6px' }}>
-                            <Upload size={14} /> Upload
-                            <input type="file" accept="image/*,.pdf" style={{ display: 'none' }} onChange={(e) => {
-                              const file = e.target.files[0];
-                              if (file) handleUploadPrescription(file);
-                            }} />
-                          </label>
+                    {/* Right Column: Prescription & Nutrition */}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                      {/* Physical Prescription */}
+                      <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--primary-color)' }}>Physical Prescription</h4>
+                          {!(selectedPatientFile.status === 'done' || selectedPatientFile.paymentStatus === 'paid') && (
+                            <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '11px', fontWeight: '600', color: '#fff', background: 'var(--primary-color)', padding: '6px 12px', borderRadius: '6px' }}>
+                              <Upload size={14} /> Upload
+                              <input type="file" accept="image/*,.pdf" style={{ display: 'none' }} onChange={(e) => {
+                                const file = e.target.files[0];
+                                if (file) handleUploadPrescription(file);
+                              }} />
+                            </label>
+                          )}
+                        </div>
+
+                        {updatingFile && (
+                          <div style={{ fontSize: '12px', color: 'var(--primary-color)', textAlign: 'center', fontWeight: '600' }}>
+                            Processing upload... Please wait.
+                          </div>
                         )}
+
+                        {/* Image Gallery */}
+                        <div style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))',
+                          gap: '10px',
+                          maxHeight: '180px',
+                          overflowY: 'auto',
+                          padding: '4px'
+                        }}>
+                          {(() => {
+                            const urls = selectedPatientFile.raw?.prescriptionUrls || (selectedPatientFile.raw?.prescriptionUrl ? [selectedPatientFile.raw.prescriptionUrl] : []);
+                            if (urls.length === 0) {
+                              return (
+                                <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px 10px', color: 'var(--text-muted)', fontSize: '12px', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
+                                  No physical prescription photos uploaded.
+                                </div>
+                              );
+                            }
+                            return urls.map((url, index) => (
+                              <div key={index} style={{ position: 'relative', width: '90px', height: '90px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
+                                <img
+                                  src={url}
+                                  alt={`Prescription ${index + 1}`}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
+                                  onClick={() => {
+                                    setLightboxImages(urls);
+                                    setLightboxIndex(index);
+                                  }}
+                                />
+                                {!(selectedPatientFile.status === 'completed' || selectedPatientFile.status === 'done') && (
+                                  <button
+                                    onClick={() => handleRemovePrescription(index)}
+                                    style={{
+                                      position: 'absolute',
+                                      top: '4px',
+                                      right: '4px',
+                                      background: 'rgba(239, 68, 68, 0.85)',
+                                      border: 'none',
+                                      borderRadius: '50%',
+                                      width: '20px',
+                                      height: '20px',
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      color: '#fff',
+                                      cursor: 'pointer',
+                                      padding: 0
+                                    }}
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            ));
+                          })()}
+                        </div>
                       </div>
 
-                      {updatingFile && (
-                        <div style={{ fontSize: '12px', color: 'var(--primary-color)', textAlign: 'center', fontWeight: '600' }}>
-                          Processing upload... Please wait.
-                        </div>
-                      )}
-
-                      {/* Image Gallery */}
-                      <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(90px, 1fr))',
-                        gap: '10px',
-                        maxHeight: '180px',
-                        overflowY: 'auto',
-                        padding: '4px'
-                      }}>
-                        {(() => {
-                          const urls = selectedPatientFile.raw?.prescriptionUrls || (selectedPatientFile.raw?.prescriptionUrl ? [selectedPatientFile.raw.prescriptionUrl] : []);
-                          if (urls.length === 0) {
-                            return (
-                              <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px 10px', color: 'var(--text-muted)', fontSize: '12px', border: '1px dashed var(--border-color)', borderRadius: '8px' }}>
-                                No physical prescription photos uploaded.
+                      {/* Nutrition & Diet Plan */}
+                      <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                        <h4 style={{ margin: '0 0 12px 0', fontSize: '0.95rem', fontWeight: 600, color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Apple size={16} /> Nutrition & Diet Plan
+                        </h4>
+                        {loadingNutritionPlans ? (
+                          <div style={{ fontSize: '13px', color: 'var(--text-muted)', textAlign: 'center', padding: '10px 0' }}>Loading diet plans...</div>
+                        ) : patientFileNutritionPlans.length === 0 ? (
+                          <div style={{ fontSize: '13px', color: 'var(--text-muted)', textAlign: 'center', padding: '10px 0', fontStyle: 'italic' }}>
+                            No diet plans prescribed yet.
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                            {patientFileNutritionPlans.map((plan) => (
+                              <div key={plan.id} style={{ background: 'rgba(0,0,0,0.08)', padding: '12px', borderRadius: '8px', fontSize: '13px', border: '1px solid var(--border-color)' }}>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+                                  <strong style={{ color: 'var(--text-main)' }}>₹{plan.amount} Plan</strong>
+                                  <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: 'bold',
+                                    padding: '2px 8px',
+                                    borderRadius: '12px',
+                                    background: plan.paymentStatus === 'paid' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                                    color: plan.paymentStatus === 'paid' ? '#10b981' : '#ef4444'
+                                  }}>
+                                    {plan.paymentStatus?.toUpperCase()}
+                                  </span>
+                                </div>
+                                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '8px' }}>
+                                  Prescribed by: <strong>{plan.doctorName}</strong> on {plan.startDate || 'N/A'}
+                                </div>
+                                {plan.deficiencies && plan.deficiencies.length > 0 && (
+                                  <div style={{ marginBottom: '6px', fontSize: '12px' }}>
+                                    <span style={{ color: 'var(--text-muted)' }}>Deficiencies: </span>
+                                    <span style={{ color: 'var(--text-main)', fontWeight: '500' }}>{plan.deficiencies.join(', ')}</span>
+                                  </div>
+                                )}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
+                                  <div style={{ display: 'flex', gap: '8px' }}>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedNutritionPlan(plan);
+                                        setEditNutritionAge(plan.age || '');
+                                        setEditNutritionHeight(plan.height || '');
+                                        setEditNutritionWeight(plan.weight || '');
+                                        setEditNutritionAmount(plan.amount || 500);
+                                        setEditNutritionDeficiencies(plan.deficiencies || []);
+                                        setEditNutritionDisorders(plan.disorders || { sugar: false, bp: false, thyroid: false });
+                                        setEditNutritionOtherDiseases(plan.diseases || '');
+                                        setEditNutritionSymptoms(plan.symptoms || '');
+                                        setEditNutritionAvoid(plan.foodsToAvoid || '');
+                                        setEditNutritionEat(plan.foodsToEat || '');
+                                        setEditNutritionMeals(plan.meals || []);
+                                        setShowNutritionEditModal(true);
+                                      }}
+                                      className="btn-secondary"
+                                      style={{ flex: 1, padding: '6px 0', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', border: '1px solid var(--primary-color)', color: 'var(--primary-color)' }}
+                                    >
+                                      <Eye size={12} /> {plan.paymentStatus === 'paid' ? 'View Diet Plan' : 'Edit / View Plan'}
+                                    </button>
+                                    {plan.paymentStatus !== 'paid' && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedNutritionPayPlan(plan);
+                                          setCustomFeeAmount(plan.amount);
+                                          setPaymentDetails({ method: 'upi', cashAmount: '', upiAmount: '' });
+                                          setShowNutritionPayModal(true);
+                                        }}
+                                        className="btn-primary"
+                                        style={{ flex: 1, padding: '6px 0', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}
+                                      >
+                                        <Coins size={12} /> Pay Fee
+                                      </button>
+                                    )}
+                                  </div>
+                                  {plan.paymentStatus === 'paid' && (
+                                    <div style={{ display: 'flex', gap: '8px' }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => generateNutritionPaymentInvoice(plan)}
+                                        className="btn-secondary"
+                                        style={{ flex: 1, padding: '6px 0', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', background: '#ecfdf5', borderColor: '#d1fae5', color: '#047857' }}
+                                      >
+                                        🖨️ Receipt
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleShareNutritionInvoiceWhatsApp(plan)}
+                                        className="btn-secondary"
+                                        style={{ flex: 1, padding: '6px 0', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', background: '#ecfdf5', borderColor: '#d1fae5', color: '#047857' }}
+                                      >
+                                        💬 Share Inv
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleShareNutritionDietWhatsApp(plan)}
+                                        className="btn-secondary"
+                                        style={{ flex: 1, padding: '6px 0', fontSize: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', background: '#eff6ff', borderColor: '#dbeafe', color: '#1d4ed8' }}
+                                      >
+                                        🥦 Share Diet
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
                               </div>
-                            );
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      
+                      {/* Shared Media & Education Card */}
+                      <div style={{ background: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '16px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 600, color: 'var(--primary-color)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <FolderOpen size={16} /> Shared Media & Files
+                          </h4>
+                          <div style={{ display: 'flex', gap: '8px' }}>
+                            <button
+                              type="button"
+                              onClick={() => setShowWebShareModal(true)}
+                              className="btn-secondary"
+                              style={{ padding: '4px 8px', fontSize: '11px', fontWeight: '600', borderColor: 'var(--primary-color)', color: 'var(--primary-color)', cursor: 'pointer' }}
+                            >
+                              Share Global
+                            </button>
+                          </div>
+                        </div>
+
+                        {uploadingFileWeb && (
+                          <div style={{ padding: '8px', background: 'rgba(37, 142, 200, 0.08)', borderRadius: '6px', color: 'var(--secondary-color)', fontSize: '0.8rem', fontWeight: 600 }}>
+                            {uploadProgressWeb}
+                          </div>
+                        )}
+
+                        {/* List folders */}
+                        {(() => {
+                          const foldersToShow = [...patientPrivateFolders];
+                          patientSharedItems.forEach(item => {
+                            if (item.type === 'folder' && item.folderId) {
+                              const globalF = mediaFolders.find(gf => gf.id === item.folderId);
+                              if (globalF && !foldersToShow.some(f => f.id === globalF.id)) {
+                                foldersToShow.push({ ...globalF, isGlobalShared: true });
+                              }
+                            }
+                          });
+
+                          const standaloneItems = patientSharedItems.filter(item => item.type === 'item').map(item => {
+                            const globalI = mediaItems.find(gi => gi.id === item.itemId);
+                            return globalI ? { ...globalI, isGlobalShared: true } : null;
+                          }).filter(Boolean);
+
+                          if (foldersToShow.length === 0 && standaloneItems.length === 0) {
+                            return <div style={{ fontSize: '12px', color: 'var(--text-muted)', textAlign: 'center', padding: '10px 0', fontStyle: 'italic' }}>No media files shared.</div>;
                           }
-                          return urls.map((url, index) => (
-                            <div key={index} style={{ position: 'relative', width: '90px', height: '90px', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
-                              <img
-                                src={url}
-                                alt={`Prescription ${index + 1}`}
-                                style={{ width: '100%', height: '100%', objectFit: 'cover', cursor: 'pointer' }}
-                                onClick={() => {
-                                  setLightboxImages(urls);
-                                  setLightboxIndex(index);
-                                }}
-                              />
-                              {!(selectedPatientFile.status === 'completed' || selectedPatientFile.status === 'done') && (
-                                <button
-                                  onClick={() => handleRemovePrescription(index)}
-                                  style={{
-                                    position: 'absolute',
-                                    top: '4px',
-                                    right: '4px',
-                                    background: 'rgba(239, 68, 68, 0.85)',
-                                    border: 'none',
-                                    borderRadius: '50%',
-                                    width: '20px',
-                                    height: '20px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    color: '#fff',
-                                    cursor: 'pointer',
-                                    padding: 0
-                                  }}
-                                >
-                                  <X size={12} />
-                                </button>
+
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                              {foldersToShow.map(folder => {
+                                const isExpanded = expandedWebFolder === folder.id;
+                                const fItems = mediaItems.filter(item => item.folderId === folder.id);
+
+                                return (
+                                  <div key={folder.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', background: 'rgba(255,255,255,0.02)', overflow: 'hidden' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: 'rgba(255,255,255,0.02)' }}>
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', flex: 1 }} onClick={() => setExpandedWebFolder(isExpanded ? null : folder.id)}>
+                                        <FolderOpen size={16} color={folder.isGlobalShared ? 'var(--secondary-color)' : 'var(--primary-color)'} />
+                                        <span style={{ fontSize: '12px', fontWeight: 'bold' }}>{folder.name}</span>
+                                        <span style={{ fontSize: '9px', color: 'var(--text-muted)' }}>({folder.isGlobalShared ? 'GlobalShared' : 'Private'})</span>
+                                      </div>
+                                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                        <button
+                                          onClick={() => handleDeletePatientFolderWeb(folder.id, folder.isGlobalShared, folder.name)}
+                                          style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer' }}
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {isExpanded && (
+                                      <div style={{ padding: '8px 12px', borderTop: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: '6px', background: 'rgba(0,0,0,0.05)' }}>
+                                        {fItems.length === 0 ? (
+                                          <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>No media files in this folder.</div>
+                                        ) : (
+                                          fItems.map(item => (
+                                            <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', padding: '4px 0', borderBottom: '1px solid rgba(255,255,255,0.03)' }}>
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                                {!folder.isGlobalShared && (
+                                                  <button
+                                                    onClick={() => handleToggleItemShareWeb(item)}
+                                                    style={{ border: 'none', background: 'none', color: item.sharedWithApp ? '#10b981' : 'var(--text-muted)', cursor: 'pointer', padding: '2px 4px', display: 'flex', alignItems: 'center' }}
+                                                    title={item.sharedWithApp ? 'Shared with App User (Click to Hide)' : 'Private / Hidden from App (Click to Share)'}
+                                                  >
+                                                    {item.sharedWithApp ? <Eye size={12} /> : <EyeOff size={12} />}
+                                                  </button>
+                                                )}
+                                                <a href={item.url} target="_blank" rel="noreferrer" style={{ color: 'var(--text-main)', textDecoration: 'none' }}>
+                                                  {item.title}
+                                                </a>
+                                              </div>
+                                              <button
+                                                onClick={() => handleDeletePatientItemWeb(item, folder.isGlobalShared)}
+                                                style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer' }}
+                                              >
+                                                {folder.isGlobalShared ? 'Unshare' : 'Delete'}
+                                              </button>
+                                            </div>
+                                          ))
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+
+                              {/* Standalone items */}
+                              {standaloneItems.length > 0 && (
+                                <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '10px', marginTop: '6px' }}>
+                                  <div style={{ fontSize: '11px', fontWeight: 'bold', marginBottom: '6px' }}>Individual Shared Files:</div>
+                                  {standaloneItems.map(item => (
+                                    <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', paddingVertical: '4px' }}>
+                                      <a href={item.url} target="_blank" rel="noreferrer" style={{ color: 'var(--text-main)', textDecoration: 'none' }}>
+                                        {item.title}
+                                      </a>
+                                      <button
+                                        onClick={() => handleDeletePatientItemWeb(item, true)}
+                                        style={{ border: 'none', background: 'none', color: '#ef4444', cursor: 'pointer' }}
+                                      >
+                                        Unshare
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
                               )}
                             </div>
-                          ));
+                          );
                         })()}
                       </div>
                     </div>
@@ -4464,7 +10028,6 @@ const ReceptionDashboard = () => {
                         const normUserName = normalizeBranch(userData.branchName);
                         return normB === normUserId || normB === normUserName;
                       }) || branches[0] || '';
-
                       setRescheduleDoctor(docName);
                       setRescheduleBranch(userBranch);
                       setRescheduleTime(''); // Reset slot
@@ -4487,7 +10050,6 @@ const ReceptionDashboard = () => {
                       ))}
                   </select>
                 </div>
-
                 <div className="form-group">
                   <label className="form-label">Select Branch</label>
                   <select
@@ -4528,9 +10090,22 @@ const ReceptionDashboard = () => {
                     type="date"
                     className="glass-input"
                     required
+                    min={getTodayString()}
+                    max={getThirtyDaysLaterString()}
                     value={rescheduleDate}
                     onChange={(e) => {
-                      setRescheduleDate(e.target.value);
+                      const selectedVal = e.target.value;
+                      if (selectedVal && rescheduleDoctor && rescheduleBranch) {
+                        const docObj = doctors.find(d => d.name === rescheduleDoctor);
+                        if (docObj) {
+                          const checkDate = new Date(selectedVal);
+                          if (!isDoctorScheduledAtBranchOnDate(docObj, rescheduleBranch, checkDate)) {
+                            alert(`Dr. ${rescheduleDoctor} is not scheduled to work at ${rescheduleBranch} on ${checkDate.toLocaleDateString('en-US', { weekday: 'long' })}s.`);
+                            return;
+                          }
+                        }
+                      }
+                      setRescheduleDate(selectedVal);
                       setRescheduleTime('');
                     }}
                   />
@@ -4740,6 +10315,109 @@ const ReceptionDashboard = () => {
             >
               Go to Dashboard
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* SHARE GLOBAL MEDIA MODAL */}
+      {showWebShareModal && selectedPatientFile && (
+        <div className="modal-backdrop" style={{
+          display: 'flex',
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          width: '100%',
+          height: '100%',
+          backgroundColor: 'rgba(15, 23, 42, 0.6)',
+          backdropFilter: 'blur(8px)',
+          WebkitBackdropFilter: 'blur(8px)',
+          zIndex: 1100,
+          justifyContent: 'center',
+          alignItems: 'center',
+          padding: '20px'
+        }}>
+          <div className="glass-panel fade-in" style={{ width: '100%', maxWidth: '600px', maxHeight: '80vh', display: 'flex', flexDirection: 'column', padding: '24px', overflow: 'hidden' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+              <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FolderOpen size={20} color="var(--primary-color)" />
+                <span>Share Global Media to Patient</span>
+              </h3>
+              <button onClick={() => setShowWebShareModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-main)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={20} /></button>
+            </div>
+
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '16px', paddingRight: '8px' }}>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-muted)' }}>
+                Sharing this media with <strong>{selectedPatientFile.fullName}</strong> ({selectedPatientFile.phone}) will allow them to view it in their app.
+              </p>
+
+              {(() => {
+                const globalFolders = mediaFolders.filter(f => !f.patientPhone);
+                if (globalFolders.length === 0) {
+                  return <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)', fontSize: '13px' }}>No global media folders available. Create them in the Media Manager tab.</div>;
+                }
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {globalFolders.map(folder => {
+                      const folderItems = mediaItems.filter(item => item.folderId === folder.id);
+                      return (
+                        <div key={folder.id} style={{ border: '1px solid var(--border-color)', borderRadius: '10px', padding: '14px', background: 'rgba(255,255,255,0.01)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <Folder size={18} color="var(--primary-color)" />
+                              <strong style={{ fontSize: '14px', color: 'var(--text-main)' }}>{folder.name}</strong>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn-primary"
+                              onClick={() => handleShareGlobalMediaWeb('folder', folder.id)}
+                              style={{ padding: '4px 10px', fontSize: '11px', fontWeight: '600', cursor: 'pointer', margin: 0 }}
+                            >
+                              Share Folder
+                            </button>
+                          </div>
+
+                          {folderItems.length > 0 && (
+                            <div style={{ marginTop: '10px', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Files inside folder:</span>
+                              {folderItems.map(item => (
+                                <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingLeft: '8px' }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                    {item.type === 'video' ? <Video size={14} color="var(--primary-color)" /> : <ImageIcon size={14} color="var(--secondary-color)" />}
+                                    <span style={{ fontSize: '12px', color: 'var(--text-main)' }}>
+                                      {item.title}
+                                    </span>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary"
+                                    onClick={() => handleShareGlobalMediaWeb('item', item.id)}
+                                    style={{ padding: '2px 8px', fontSize: '10px', cursor: 'pointer', margin: 0 }}
+                                  >
+                                    Share File
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px', borderTop: '1px solid var(--border-color)', paddingTop: '12px' }}>
+              <button
+                type="button"
+                onClick={() => setShowWebShareModal(false)}
+                className="btn-secondary"
+                style={{ padding: '8px 20px', borderRadius: '8px', fontSize: '13px', fontWeight: '600' }}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}

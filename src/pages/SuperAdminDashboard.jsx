@@ -3,8 +3,8 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { auth, db } from '../firebase';
 import { signOut } from 'firebase/auth';
-import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
-import { LogOut, Users, Building2, Plus, LayoutDashboard, Eye, EyeOff, X, ExternalLink, FileImage, Calendar, Phone, Mail, MapPin, User, Trash2, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Briefcase, Clock, IndianRupee, Target, Package, ChevronLeft, ChevronRight, Coins, Gift, Tag } from 'lucide-react';
+import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc, query, where, limit, orderBy } from 'firebase/firestore';
+import { LogOut, Users, Building2, Plus, LayoutDashboard, Eye, EyeOff, X, ExternalLink, FileImage, Calendar, Phone, Mail, MapPin, User, Trash2, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Briefcase, Clock, IndianRupee, Target, Package, ChevronLeft, ChevronRight, Coins, Gift, Tag, Apple } from 'lucide-react';
 // We need a secondary app to create users without logging out the main admin
 import { initializeApp } from 'firebase/app';
 import { getAuth as getSecondaryAuth, createUserWithEmailAndPassword } from 'firebase/auth';
@@ -16,6 +16,19 @@ const parseHTMLDateToGBStr = (dateStr) => {
   const parts = dateStr.split('-');
   if (parts.length === 3) {
     return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+  return dateStr;
+};
+
+const getSafeDisplayDate = (dateStr) => {
+  if (!dateStr) return 'N/A';
+  if (dateStr.includes('/')) return dateStr;
+  const parts = dateStr.split('-');
+  if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return dateStr;
   }
   return dateStr;
 };
@@ -121,6 +134,7 @@ const SuperAdminDashboard = () => {
     logoutTime: '06:00 PM'
   });
   const [isCreatingStaff, setIsCreatingStaff] = useState(false);
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
 
 
 
@@ -139,6 +153,21 @@ const SuperAdminDashboard = () => {
   const [feeAmountValue, setFeeAmountValue] = useState('');
   const [isSavingDoctorFee, setIsSavingDoctorFee] = useState(false);
 
+  // Nutrition Revenue Filters State
+  const [nutritionPlans, setNutritionPlans] = useState([]);
+  const [nutritionSearch, setNutritionSearch] = useState('');
+  const [nutritionBranchId, setNutritionBranchId] = useState('all');
+  const [nutritionDate, setNutritionDate] = useState('');
+  const [nutritionYear, setNutritionYear] = useState('all');
+  const [nutritionMonth, setNutritionMonth] = useState('all');
+  const [selectedViewPlan, setSelectedViewPlan] = useState(null);
+  const handleResetNutritionFilters = () => {
+    setNutritionSearch('');
+    setNutritionBranchId('all');
+    setNutritionDate('');
+    setNutritionYear('all');
+    setNutritionMonth('all');
+  };
   const handleResetRevenueFilters = () => {
     setRevenueSearch('');
     setRevenueBranchId('all');
@@ -148,9 +177,9 @@ const SuperAdminDashboard = () => {
     setRevenueSource('all');
     setRevenueMethod('all');
   };
-
   // Pharmacy Revenue State
   const [medicineTransactions, setMedicineTransactions] = useState([]);
+  const [medicineForms, setMedicineForms] = useState([]);
   const [pharmacySearch, setPharmacySearch] = useState('');
   const [pharmacyDate, setPharmacyDate] = useState(new Date().toISOString().split('T')[0]);
   const [pharmacyYear, setPharmacyYear] = useState('all');
@@ -158,7 +187,6 @@ const SuperAdminDashboard = () => {
   const [pharmacySource, setPharmacySource] = useState('all');
   const [pharmacyBranchId, setPharmacyBranchId] = useState('all');
   const [pharmacyMethod, setPharmacyMethod] = useState('all');
-
   const handleResetPharmacyFilters = () => {
     setPharmacySearch('');
     setPharmacyBranchId('all');
@@ -174,8 +202,16 @@ const SuperAdminDashboard = () => {
 
   // Global Patient List Search and Pagination State
   const [patientsSearch, setPatientsSearch] = useState('');
+  const [debouncedPatientsSearch, setDebouncedPatientsSearch] = useState('');
   const [patientsCurrentPage, setPatientsCurrentPage] = useState(1);
   const [patientsPerPage, setPatientsPerPage] = useState(25);
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedPatientsSearch(patientsSearch);
+    }, 500);
+    return () => clearTimeout(handler);
+  }, [patientsSearch]);
 
   // Rewards & Coupons states
   const [rewardTransactions, setRewardTransactions] = useState([]);
@@ -199,9 +235,31 @@ const SuperAdminDashboard = () => {
     }
   };
 
-  const fetchPatients = async () => {
+  const fetchPatients = async (searchQuery = '') => {
     try {
-      const patientsSnap = await getDocs(collection(db, 'patients'));
+      const patientsRef = collection(db, 'patients');
+      let q;
+      
+      const searchVal = searchQuery.trim();
+      if (searchVal) {
+        if (/^\d+$/.test(searchVal)) {
+          // Exact phone number match
+          const cleanPhone = searchVal.slice(-10);
+          q = query(patientsRef, where('phone', '==', cleanPhone));
+        } else if (searchVal.toLowerCase().startsWith('wk-')) {
+          // Exact registration ID match
+          q = query(patientsRef, where('registrationId', '==', searchVal));
+        } else {
+          // Name search
+          const capSearch = searchVal.charAt(0).toUpperCase() + searchVal.slice(1);
+          q = query(patientsRef, where('fullName', '>=', capSearch), where('fullName', '<=', capSearch + '\uf8ff'), limit(100));
+        }
+      } else {
+        // Default: last 150 patients
+        q = query(patientsRef, orderBy('createdAt', 'desc'), limit(150));
+      }
+      
+      const patientsSnap = await getDocs(q);
       const patientData = [];
       patientsSnap.forEach(doc => {
         patientData.push({ id: doc.id, ...doc.data() });
@@ -243,7 +301,8 @@ const SuperAdminDashboard = () => {
 
   const fetchMedicineTransactions = async () => {
     try {
-      const snap = await getDocs(collection(db, 'transactions'));
+      const q = query(collection(db, 'transactions'), limit(150));
+      const snap = await getDocs(q);
       const data = [];
       snap.forEach(doc => {
         const tr = doc.data();
@@ -254,6 +313,19 @@ const SuperAdminDashboard = () => {
       setMedicineTransactions(data);
     } catch (e) {
       console.error('Error fetching transactions:', e);
+    }
+  };
+
+  const fetchMedicineForms = async () => {
+    try {
+      const snap = await getDocs(collection(db, 'medicine_forms'));
+      const data = [];
+      snap.forEach(d => {
+        data.push({ id: d.id, ...d.data() });
+      });
+      setMedicineForms(data);
+    } catch (e) {
+      console.error('Error fetching medicine forms:', e);
     }
   };
 
@@ -280,7 +352,7 @@ const SuperAdminDashboard = () => {
       alert('Please select a branch, a doctor, and enter a fee amount.');
       return;
     }
-    
+
     setIsSavingDoctorFee(true);
     try {
       const docRef = doc(db, 'users', feeDoctorId);
@@ -288,10 +360,10 @@ const SuperAdminDashboard = () => {
         consultationFee: Number(feeAmountValue),
         updatedAt: new Date().toISOString()
       });
-      
+
       // Update local state staffMembers to reflect the change immediately
       setStaffMembers(prev => prev.map(s => s.id === feeDoctorId ? { ...s, consultationFee: Number(feeAmountValue) } : s));
-      
+
       alert('Doctor consultation fee updated successfully!');
       setFeeAmountValue('');
       setFeeDoctorId('');
@@ -310,7 +382,7 @@ const SuperAdminDashboard = () => {
       await updateDoc(docRef, {
         consultationFee: null
       });
-      
+
       // Update local state staffMembers
       setStaffMembers(prev => prev.map(s => s.id === doctorId ? { ...s, consultationFee: null } : s));
       alert('Doctor fee reset to global default.');
@@ -411,6 +483,20 @@ const SuperAdminDashboard = () => {
     }
   };
 
+  const fetchNutritionPlans = async () => {
+    try {
+      const q = query(collection(db, 'nutrition_plans'), limit(150));
+      const snap = await getDocs(q);
+      const data = [];
+      snap.forEach(d => {
+        data.push({ id: d.id, ...d.data() });
+      });
+      setNutritionPlans(data);
+    } catch (e) {
+      console.error('Error fetching nutrition plans:', e);
+    }
+  };
+
   const fetchRewardsData = async () => {
     setRewardsLoading(true);
     try {
@@ -444,20 +530,25 @@ const SuperAdminDashboard = () => {
 
   useEffect(() => {
     fetchBranches();
-    fetchPatients();
-    fetchStaff();
     fetchGlobalSettings();
     fetchBanners();
-    fetchMedicineTransactions();
-    fetchPackageMembers();
   }, []);
 
   useEffect(() => {
-    if (activeTab === 'rewards') {
+    if (activeTab === 'patients') {
+      fetchPatients(debouncedPatientsSearch);
+    } else if (activeTab === 'staff') {
+      fetchStaff();
+    } else if (activeTab === 'rewards') {
       fetchRewardsData();
       fetchPatients();
+    } else if (activeTab === 'nutrition-revenue') {
+      fetchNutritionPlans();
+    } else if (activeTab === 'pharmacy') {
+      fetchMedicineForms();
+      fetchMedicineTransactions();
     }
-  }, [activeTab]);
+  }, [activeTab, debouncedPatientsSearch]);
 
   const handleLogout = () => {
     signOut(auth);
@@ -608,6 +699,28 @@ const SuperAdminDashboard = () => {
       const branch = newStaff.branchId ? branches.find(b => b.id === newStaff.branchId) : null;
       const emailToUse = newStaff.email ? newStaff.email.toLowerCase().trim() : '';
 
+      // Check if email already exists in Firestore
+      if (isEmailRole && emailToUse) {
+        const qEmail = query(collection(db, 'users'), where('email', '==', emailToUse));
+        const emailSnap = await getDocs(qEmail);
+        if (!emailSnap.empty) {
+          alert('Failed to authorize staff: A user with this email address already exists in the system.');
+          setIsCreatingStaff(false);
+          return;
+        }
+      }
+
+      // Check if phone number already exists in Firestore
+      if (cleanPhone) {
+        const qPhone = query(collection(db, 'users'), where('phone', '==', cleanPhone));
+        const phoneSnap = await getDocs(qPhone);
+        if (!phoneSnap.empty) {
+          alert('Failed to authorize staff: A user with this phone number already exists in the system.');
+          setIsCreatingStaff(false);
+          return;
+        }
+      }
+
       if (isEmailRole) {
         // Use a unique name for the secondary app to prevent admin logout and app conflicts
         const secondaryApp = initializeApp(auth.app.options, 'SecondaryApp_SuperAdmin_Staff_' + Date.now());
@@ -678,7 +791,11 @@ const SuperAdminDashboard = () => {
       alert('Staff member authorized successfully!');
     } catch (error) {
       console.error('Error authorizing staff:', error);
-      alert('Failed to authorize staff: ' + error.message);
+      if (error.code === 'auth/email-already-in-use') {
+        alert('Failed to authorize staff: This email address is already registered in Firebase Authentication. Since this staff member was previously deleted from the portal, their login account must be deleted from the Firebase Console (Authentication tab) before you can re-register them with this email.');
+      } else {
+        alert('Failed to authorize staff: ' + error.message);
+      }
     } finally {
       setIsCreatingStaff(false);
     }
@@ -689,7 +806,7 @@ const SuperAdminDashboard = () => {
       try {
         await deleteDoc(doc(db, 'users', staffId));
         fetchStaff();
-        alert('Staff member removed successfully.');
+        alert('Staff member removed from database successfully.\n\nNote: To re-add this staff member with the same email, you must also delete their account from the Firebase Authentication console.');
       } catch (error) {
         console.error('Error removing staff:', error);
         alert('Failed to remove staff.');
@@ -713,6 +830,12 @@ const SuperAdminDashboard = () => {
 
   // Calculate revenue statistics and filtered patient array dynamically
   const filteredRevenuePatients = patients.filter(patient => {
+    // Exclude Consultation & Medicine Fee payments from Consultation Revenue calculations
+    const isConsultationPayment = patient.paymentStatus === 'paid'
+      ? (!patient.itemsPaid || patient.itemsPaid.consultation > 0 || (patient.itemsPaid.consultation === undefined && patient.itemsPaid.medicine === undefined))
+      : true;
+    if (!isConsultationPayment) return false;
+
     // 1. Search term match (Name or Phone)
     const matchesSearch = !revenueSearch.trim() ||
       (patient.fullName && patient.fullName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
@@ -780,15 +903,16 @@ const SuperAdminDashboard = () => {
 
   // Calculate dynamic stats across paid patients inside the filtered list
   const paidPatients = filteredRevenuePatients.filter(p => p.paymentStatus === 'paid');
-  const totalCollectedFees = paidPatients.reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  const cashCollected = paidPatients.filter(p => p.paymentMethod === 'cash').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  const upiCollected = paidPatients.filter(p => p.paymentMethod === 'upi').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
-  const cardCollected = paidPatients.filter(p => p.paymentMethod === 'card').reduce((sum, p) => sum + (Number(p.paymentAmount) || 0), 0);
+  const totalCollectedFees = paidPatients.reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0);
+  const cashCollected = paidPatients.filter(p => p.paymentMethod === 'cash').reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0);
+  const upiCollected = paidPatients.filter(p => p.paymentMethod === 'upi').reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0);
+  const cardCollected = paidPatients.filter(p => p.paymentMethod === 'card').reduce((sum, p) => sum + (Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0))), 0);
 
   const sourceStats = {};
   paidPatients.forEach(p => {
     const s = p.source || 'Walk-in';
-    sourceStats[s] = (sourceStats[s] || 0) + (Number(p.paymentAmount) || 0);
+    const amt = Number(p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 0));
+    sourceStats[s] = (sourceStats[s] || 0) + amt;
   });
   const top4Channels = Object.entries(sourceStats)
     .sort((a, b) => b[1] - a[1])
@@ -904,6 +1028,105 @@ const SuperAdminDashboard = () => {
   const pharmacyCash = filteredPharmacyTransactions.filter(t => t.method === 'cash').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const pharmacyUpi = filteredPharmacyTransactions.filter(t => ['upi', 'phonepe', 'gpay'].includes(t.method)).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const pharmacyCard = filteredPharmacyTransactions.filter(t => t.method === 'card').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+
+  // Filter medicine forms based on active dashboard selections
+  const filteredMedicineForms = medicineForms.filter(form => {
+    const matchesSearch = !pharmacySearch.trim() ||
+      (form.patientName && form.patientName.toLowerCase().includes(pharmacySearch.toLowerCase())) ||
+      (form.phone && form.phone.includes(pharmacySearch.trim()));
+
+    const selectedBranchName = branches.find(b => b.id === pharmacyBranchId)?.name;
+    const matchesBranch = pharmacyBranchId === 'all' ||
+      form.branchId === pharmacyBranchId ||
+      (form.branchName && form.branchName === selectedBranchName);
+
+    let matchesDate = true;
+    let rawDateStr = form.createdAt || form.formDate;
+
+    if (rawDateStr) {
+      let d = null;
+      if (rawDateStr?.toDate) {
+        d = rawDateStr.toDate();
+      } else if (typeof rawDateStr === 'string') {
+        if (rawDateStr.includes('/')) {
+          d = parseGBDateToDateObj(rawDateStr);
+        } else if (rawDateStr.includes('-') && rawDateStr.split('-')[0].length === 4 && rawDateStr.length <= 10) {
+          d = parseHTMLDateToDateObj(rawDateStr);
+        } else {
+          d = new Date(rawDateStr);
+        }
+      } else {
+        d = new Date(rawDateStr);
+      }
+
+      if (d && !isNaN(d.getTime())) {
+        if (pharmacyDate) {
+          const filterDate = parseHTMLDateToDateObj(pharmacyDate);
+          if (filterDate) {
+            d.setHours(0, 0, 0, 0);
+            filterDate.setHours(0, 0, 0, 0);
+            if (d.getTime() !== filterDate.getTime()) matchesDate = false;
+          }
+        } else if (pharmacyYear !== 'all') {
+          if (d.getFullYear() !== parseInt(pharmacyYear, 10)) {
+            matchesDate = false;
+          } else if (pharmacyMonth !== 'all') {
+            if (d.getMonth() + 1 !== parseInt(pharmacyMonth, 10)) {
+              matchesDate = false;
+            }
+          }
+        }
+      } else {
+        if (pharmacyDate || pharmacyYear !== 'all') matchesDate = false;
+      }
+    } else {
+      if (pharmacyDate || pharmacyYear !== 'all') matchesDate = false;
+    }
+
+    return matchesSearch && matchesBranch && matchesDate;
+  });
+
+  const medFormsTotalRevenue = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+  const medFormsTotalMonths = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.duration) || 0), 0);
+  const avgRevPerMonthOverall = medFormsTotalMonths > 0 ? (medFormsTotalRevenue / medFormsTotalMonths) : 0;
+
+  // Branch-wise Average Revenue Per Month
+  const branchWiseAvgRevenue = branches.map(b => {
+    const formsForBranch = filteredMedicineForms.filter(f => f.branchId === b.id || f.branchName === b.name);
+    const revenue = formsForBranch.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+    const months = formsForBranch.reduce((sum, f) => sum + (Number(f.duration) || 0), 0);
+    const avg = months > 0 ? (revenue / months) : 0;
+    return {
+      branchId: b.id,
+      branchName: b.name,
+      revenue,
+      months,
+      avg
+    };
+  }).filter(b => b.revenue > 0);
+
+  // Doctor-wise Average Revenue Per Month
+  const doctorWiseAvgRevenue = (() => {
+    const docStats = {};
+    filteredMedicineForms.forEach(f => {
+      const docName = f.doctorName || 'Unknown Doctor';
+      if (!docStats[docName]) {
+        docStats[docName] = { revenue: 0, months: 0 };
+      }
+      docStats[docName].revenue += (Number(f.amountPaid) || 0);
+      docStats[docName].months += (Number(f.duration) || 0);
+    });
+
+    return Object.entries(docStats).map(([doctorName, stats]) => {
+      const avg = stats.months > 0 ? (stats.revenue / stats.months) : 0;
+      return {
+        doctorName,
+        revenue: stats.revenue,
+        months: stats.months,
+        avg
+      };
+    }).sort((a, b) => b.revenue - a.revenue);
+  })();
 
   const displayPharmacyTransactions = Object.values(
     filteredPharmacyTransactions.reduce((acc, tr) => {
@@ -1074,10 +1297,7 @@ const SuperAdminDashboard = () => {
       const branch = patient.branchName || "Unknown";
       const subject = patient.subject || "N/A";
       const doctor = patient.doctor || "N/A";
-      const dateTime = patient.appointmentDate ? (() => {
-        const [y, m, d] = patient.appointmentDate.split('-');
-        return `${d}/${m}/${y}`;
-      })() : 'N/A';
+      const dateTime = getSafeDisplayDate(patient.appointmentDate);
 
       return [
         sno,
@@ -1236,6 +1456,13 @@ const SuperAdminDashboard = () => {
           >
             <IndianRupee size={18} />
             <span className="sidebar-text">Consultation Revenue</span>
+          </button>
+          <button
+            style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'nutrition-revenue' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'nutrition-revenue' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+            onClick={() => setActiveTab('nutrition-revenue')}
+          >
+            <Apple size={18} />
+            <span className="sidebar-text">Nutrition Revenue</span>
           </button>
           <button
             style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'pharmacy' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'pharmacy' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
@@ -1474,10 +1701,7 @@ const SuperAdminDashboard = () => {
                         <td data-label="Subject">{patient.subject}</td>
                         <td data-label="Doctor">{patient.doctor}</td>
                         <td data-label="Date">
-                          {patient.appointmentDate ? (() => {
-                            const [y, m, d] = patient.appointmentDate.split('-');
-                            return `${d}/${m}/${y}`;
-                          })() : 'N/A'}
+                          {getSafeDisplayDate(patient.appointmentDate)}
                         </td>
                         <td data-label="Action">
                           <div style={{ display: 'flex', gap: '8px' }}>
@@ -2138,7 +2362,7 @@ const SuperAdminDashboard = () => {
                             {patient.source || 'Walk-in'}
                           </span>
                         </td>
-                        <td style={{ fontWeight: 'bold' }}>₹{patient.paymentStatus === 'paid' ? (patient.paymentAmount || 600) : 0}</td>
+                        <td style={{ fontWeight: 'bold' }}>₹{patient.paymentStatus === 'paid' ? (patient.itemsPaid?.consultation !== undefined ? patient.itemsPaid.consultation : (patient.paymentAmount || 600)) : 0}</td>
                         <td>
                           {patient.paymentStatus === 'paid' ? (
                             <span className="badge" style={{
@@ -2170,6 +2394,243 @@ const SuperAdminDashboard = () => {
             </div>
           </div>
         )}
+
+        {activeTab === 'nutrition-revenue' && (() => {
+          // Filter nutrition plans
+          const filteredTxs = nutritionPlans.filter(p => {
+            if (p.paymentStatus !== 'paid') return false;
+
+            const qLower = nutritionSearch.toLowerCase().trim();
+            const matchesSearch = !qLower ||
+              (p.patientName && p.patientName.toLowerCase().includes(qLower)) ||
+              (p.patientPhone && p.patientPhone.includes(qLower)) ||
+              (p.doctorName && p.doctorName.toLowerCase().includes(qLower));
+
+            const matchesBranch = nutritionBranchId === 'all' || p.branchId === nutritionBranchId;
+
+            let matchesDateRange = true;
+            let rawDateStr = p.paymentCollectedAt || p.createdAt;
+            if (rawDateStr) {
+              let d = null;
+              if (rawDateStr.seconds) {
+                d = new Date(rawDateStr.seconds * 1000);
+              } else if (rawDateStr.toDate) {
+                d = rawDateStr.toDate();
+              } else {
+                d = new Date(rawDateStr);
+              }
+
+              if (d && !isNaN(d.getTime())) {
+                if (nutritionDate) {
+                  const filterDate = new Date(nutritionDate);
+                  d.setHours(0, 0, 0, 0);
+                  filterDate.setHours(0, 0, 0, 0);
+                  if (d.getTime() !== filterDate.getTime()) matchesDateRange = false;
+                } else if (nutritionYear !== 'all') {
+                  if (d.getFullYear() !== parseInt(nutritionYear, 10)) {
+                    matchesDateRange = false;
+                  } else if (nutritionMonth !== 'all') {
+                    if (d.getMonth() + 1 !== parseInt(nutritionMonth, 10)) {
+                      matchesDateRange = false;
+                    }
+                  }
+                }
+              } else {
+                if (nutritionDate || nutritionYear !== 'all') matchesDateRange = false;
+              }
+            } else {
+              if (nutritionDate || nutritionYear !== 'all') matchesDateRange = false;
+            }
+
+            return matchesSearch && matchesBranch && matchesDateRange;
+          });
+
+          // Metrics
+          const totalRevenue = filteredTxs.reduce((sum, p) => sum + Number(p.amountPaid || p.amount || 0), 0);
+          const todayStr = new Date().toISOString().split('T')[0];
+          const activePlans = filteredTxs.filter(p => (p.expiryDate || '') >= todayStr).length;
+          const expiredPlans = filteredTxs.filter(p => (p.expiryDate || '') < todayStr).length;
+
+          return (
+            <div className="fade-in">
+              <div className="flex-between" style={{ marginBottom: '32px' }}>
+                <div>
+                  <h2>Nutrition & Diet Revenue Dashboard</h2>
+                  <p style={{ color: 'var(--text-muted)' }}>Track collections and active subscription metrics for customized diet plans</p>
+                </div>
+              </div>
+
+              {/* Stats KPI Cards */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px', marginBottom: '32px' }}>
+                <div className="glass-panel" style={{ padding: '24px', borderLeft: '4px solid #10b981', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Total Nutrition Revenue</span>
+                  <span style={{ fontSize: '2rem', fontWeight: 800, color: '#10b981' }}>₹{totalRevenue.toLocaleString('en-IN')}</span>
+                </div>
+                <div className="glass-panel" style={{ padding: '24px', borderLeft: '4px solid #3b82f6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Active Diet Plans</span>
+                  <span style={{ fontSize: '2rem', fontWeight: 800, color: '#3b82f6' }}>{activePlans}</span>
+                </div>
+                <div className="glass-panel" style={{ padding: '24px', borderLeft: '4px solid #ef4444', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem', fontWeight: 600 }}>Expired Plans</span>
+                  <span style={{ fontSize: '2rem', fontWeight: 800, color: '#ef4444' }}>{expiredPlans}</span>
+                </div>
+              </div>
+
+              {/* Filters Panel */}
+              <div className="glass-panel" style={{ padding: '24px', marginBottom: '32px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                  <h4 style={{ margin: 0, fontWeight: 700 }}>Filter Nutrition Logs</h4>
+                  <button onClick={handleResetNutritionFilters} className="btn-secondary" style={{ padding: '6px 12px', fontSize: '12px' }}>
+                    Reset Filters
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '16px' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Search Patient / Doctor</label>
+                    <input
+                      type="text"
+                      className="glass-input"
+                      placeholder="Name or phone..."
+                      value={nutritionSearch}
+                      onChange={(e) => setNutritionSearch(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Select Branch</label>
+                    <select
+                      className="glass-input"
+                      value={nutritionBranchId}
+                      onChange={(e) => setNutritionBranchId(e.target.value)}
+                      style={{ background: 'var(--bg-dark)' }}
+                    >
+                      <option value="all">All Branches</option>
+                      {branches.map(b => (
+                        <option key={b.id} value={b.id}>{b.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Specific Date</label>
+                    <input
+                      type="date"
+                      className="glass-input"
+                      value={nutritionDate}
+                      onChange={(e) => {
+                        setNutritionDate(e.target.value);
+                        setNutritionYear('all');
+                      }}
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Select Year</label>
+                    <select
+                      className="glass-input"
+                      value={nutritionYear}
+                      onChange={(e) => {
+                        setNutritionYear(e.target.value);
+                        setNutritionDate('');
+                      }}
+                      style={{ background: 'var(--bg-dark)' }}
+                    >
+                      <option value="all">All Years</option>
+                      <option value="2026">2026</option>
+                      <option value="2025">2025</option>
+                    </select>
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontSize: '0.75rem' }}>Select Month</label>
+                    <select
+                      className="glass-input"
+                      value={nutritionMonth}
+                      onChange={(e) => setNutritionMonth(e.target.value)}
+                      disabled={nutritionYear === 'all'}
+                      style={{ background: 'var(--bg-dark)' }}
+                    >
+                      <option value="all">All Months</option>
+                      {Array.from({ length: 12 }, (_, i) => (
+                        <option key={i + 1} value={i + 1}>
+                          {new Date(0, i).toLocaleString('en', { month: 'long' })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Table */}
+              <div className="table-container glass-panel">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>S.No</th>
+                      <th>Patient Name</th>
+                      <th>Phone</th>
+                      <th>Prescribing Doctor</th>
+                      <th>Branch</th>
+                      <th>Amount Paid</th>
+                      <th>Start Date</th>
+                      <th>Expiry Date</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredTxs.length === 0 ? (
+                      <tr>
+                        <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                          No nutrition revenue records found.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredTxs.map((plan, index) => {
+                        const isExpired = (plan.expiryDate || '') < todayStr;
+                        return (
+                          <tr key={plan.id}>
+                            <td>{index + 1}</td>
+                            <td style={{ fontWeight: 600 }}>{plan.patientName}</td>
+                            <td>{plan.patientPhone}</td>
+                            <td>{plan.doctorName}</td>
+                            <td>{plan.branchName}</td>
+                            <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>₹{plan.amountPaid || plan.amount || 500}</td>
+                            <td>{plan.startDate}</td>
+                            <td>{plan.expiryDate}</td>
+                            <td>
+                              <span className="badge" style={{
+                                background: isExpired ? 'rgba(239, 68, 68, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+                                color: isExpired ? '#ef4444' : '#10b981'
+                              }}>
+                                {isExpired ? 'EXPIRED' : 'ACTIVE'}
+                              </span>
+                            </td>
+                            <td>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                style={{
+                                  padding: '6px 10px',
+                                  fontSize: '11px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  borderColor: 'var(--primary-color)',
+                                  color: 'var(--primary-color)',
+                                  borderRadius: '6px'
+                                }}
+                                onClick={() => setSelectedViewPlan(plan)}
+                              >
+                                <Eye size={12} /> View Diet Grid
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
 
         {activeTab === 'pharmacy' && (
           <div className="fade-in">
@@ -2328,6 +2789,93 @@ const SuperAdminDashboard = () => {
                 <button onClick={handlePharmacyExportToExcel} className="btn-primary" style={{ flex: 1, padding: '8px', background: '#10b981', borderColor: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
                   <ExternalLink size={14} /> Export
                 </button>
+              </div>
+            </div>
+
+            {/* Average Revenue Per Revenue Month Stats */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Medicine Revenue (Prescriptions)</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#8b5cf6' }}>₹{medFormsTotalRevenue.toLocaleString('en-IN')}</span>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{filteredMedicineForms.length} Prescription Forms</span>
+              </div>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #ec4899', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Subscription Months</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#ec4899' }}>{medFormsTotalMonths} Months</span>
+              </div>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #14b8a6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Avg Revenue Per Month (Overall)</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#14b8a6' }}>₹{Math.round(avgRevPerMonthOverall).toLocaleString('en-IN')}</span>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Formula: Total Revenue ÷ Total Months</span>
+              </div>
+            </div>
+
+            {/* Breakdowns Row */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
+              {/* Branch breakdown */}
+              <div className="glass-panel" style={{ padding: '20px' }}>
+                <h3 style={{ marginBottom: '16px', fontSize: '1rem', fontWeight: 700 }}>Branch-wise Average Revenue Per Month</h3>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="glass-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
+                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Branch</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Revenue</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Months</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Avg / Month</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {branchWiseAvgRevenue.length === 0 ? (
+                        <tr>
+                          <td colSpan="4" style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>No data available</td>
+                        </tr>
+                      ) : (
+                        branchWiseAvgRevenue.map(b => (
+                          <tr key={b.branchId} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                            <td style={{ fontWeight: 600, padding: '8px 10px' }}>{b.branchName}</td>
+                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>₹{b.revenue.toLocaleString('en-IN')}</td>
+                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>{b.months} M</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary-color)', padding: '8px 10px' }}>₹{Math.round(b.avg).toLocaleString('en-IN')}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Doctor breakdown */}
+              <div className="glass-panel" style={{ padding: '20px' }}>
+                <h3 style={{ marginBottom: '16px', fontSize: '1rem', fontWeight: 700 }}>Doctor-wise Average Revenue Per Month</h3>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="glass-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
+                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Doctor</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Revenue</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Months</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Avg / Month</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {doctorWiseAvgRevenue.length === 0 ? (
+                        <tr>
+                          <td colSpan="4" style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>No data available</td>
+                        </tr>
+                      ) : (
+                        doctorWiseAvgRevenue.map(d => (
+                          <tr key={d.doctorName} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                            <td style={{ fontWeight: 600, padding: '8px 10px' }}>{d.doctorName}</td>
+                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>₹{d.revenue.toLocaleString('en-IN')}</td>
+                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>{d.months} M</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary-color)', padding: '8px 10px' }}>₹{Math.round(d.avg).toLocaleString('en-IN')}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 
@@ -2752,11 +3300,11 @@ const SuperAdminDashboard = () => {
                               const pointsRedeemedSum = rewardTransactions
                                 .filter(t => t.userId === p.id && t.type === 'redeem')
                                 .reduce((sum, t) => sum + (t.points || 0), 0);
-                              
+
                               let displayName = (p.fullName && p.fullName !== 'Patient') ? p.fullName : (p.name || '');
                               let displayPhone = (p.phone && p.phone !== 'N/A') ? p.phone : '';
                               let displayBranch = (p.branchName && p.branchName !== 'Unknown') ? p.branchName : '';
-                              
+
                               // Fallback 1: Check coupons for this user
                               if (!displayName || !displayPhone) {
                                 const matchingCoupon = couponsList.find(c => c.userId === p.id && c.patientName && c.patientName !== 'Patient' && c.patientPhone && c.patientPhone !== 'N/A');
@@ -2779,7 +3327,7 @@ const SuperAdminDashboard = () => {
 
                               // Fallback 3: Check patients collection by matching phone
                               if (!displayPhone && p.phone) displayPhone = p.phone;
-                              
+
                               return (
                                 <tr key={p.id}>
                                   <td style={{ fontWeight: '600' }}>{displayName || 'N/A'}</td>
@@ -3131,10 +3679,7 @@ const SuperAdminDashboard = () => {
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
                       <Calendar size={16} color="var(--text-muted)" />
                       <span>
-                        {selectedPatient.appointmentDate ? (() => {
-                          const [y, m, d] = selectedPatient.appointmentDate.split('-');
-                          return `${d}/${m}/${y}`;
-                        })() : 'N/A'}
+                        {getSafeDisplayDate(selectedPatient.appointmentDate)}
                       </span>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
@@ -3186,10 +3731,7 @@ const SuperAdminDashboard = () => {
                               onClick={() => setSelectedPatient(visit)}
                             >
                               <td>
-                                {visit.appointmentDate ? (() => {
-                                  const [y, m, d] = visit.appointmentDate.split('-');
-                                  return `${d}/${m}/${y}`;
-                                })() : 'N/A'}
+                                {getSafeDisplayDate(visit.appointmentDate)}
                               </td>
                               <td>{visit.doctor}</td>
                               <td>{visit.branchName}</td>
@@ -3360,15 +3902,25 @@ const SuperAdminDashboard = () => {
                   </div>
                   <div className="form-group">
                     <label className="form-label">Password</label>
-                    <input
-                      type="password"
-                      className="glass-input"
-                      value={newStaff.password}
-                      onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })}
-                      required
-                      placeholder="••••••••"
-                      minLength="6"
-                    />
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        type={showStaffPassword ? 'text' : 'password'}
+                        className="glass-input"
+                        value={newStaff.password}
+                        onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })}
+                        required
+                        placeholder="••••••••"
+                        minLength="6"
+                        style={{ paddingRight: '40px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowStaffPassword(!showStaffPassword)}
+                        style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                      >
+                        {showStaffPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -3448,8 +4000,79 @@ const SuperAdminDashboard = () => {
           </div>
         </div>
       )}
+
+      {/* Selected View Plan Modal */}
+      {selectedViewPlan && (
+        <div className="modal-overlay" onClick={() => setSelectedViewPlan(null)}>
+          <div className="glass-panel modal-content" style={{ width: '95%', maxWidth: '1200px', maxHeight: '90vh', overflowY: 'auto', padding: '30px 30px 30px 15px' }} onClick={e => e.stopPropagation()}>
+            <button onClick={() => setSelectedViewPlan(null)} style={{ position: 'absolute', top: '20px', right: '20px', background: 'var(--bg-light)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <X size={20} />
+            </button>
+            <h2 style={{ marginBottom: '20px', color: 'var(--text-main)' }}>30-Day Diet Plan for {selectedViewPlan.patientName}</h2>
+
+            {/* Plan Info */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '20px', background: 'var(--bg-dark)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
+              <div><strong>Age:</strong> {selectedViewPlan.age} yrs</div>
+              <div><strong>Height / Weight:</strong> {selectedViewPlan.height} cm / {selectedViewPlan.weight} kg</div>
+              <div><strong>BMI:</strong> {selectedViewPlan.bmi}</div>
+              <div><strong>Fee / Status:</strong> ₹{selectedViewPlan.amountPaid || selectedViewPlan.amount || 500} ({selectedViewPlan.paymentStatus?.toUpperCase()})</div>
+              <div><strong>Duration:</strong> {selectedViewPlan.startDate} to {selectedViewPlan.expiryDate}</div>
+              <div><strong>Deficiencies:</strong> {selectedViewPlan.deficiencies?.join(', ') || 'None'}</div>
+              <div><strong>Disorders:</strong> {selectedViewPlan.disorders ? Object.entries(selectedViewPlan.disorders).filter(([_, v]) => v).map(([k]) => k.toUpperCase()).join(', ') || 'None' : 'None'}</div>
+            </div>
+
+            {/* Eat / Avoid */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
+              <div style={{ background: 'rgba(239, 68, 68, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+                <h4 style={{ color: '#ef4444', margin: '0 0 8px 0' }}>Foods to Avoid</h4>
+                <p style={{ margin: 0, fontSize: '13px', whiteSpace: 'pre-line', color: 'var(--text-main)' }}>{selectedViewPlan.foodsToAvoid || 'None specified.'}</p>
+              </div>
+              <div style={{ background: 'rgba(16, 185, 129, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                <h4 style={{ color: '#10b981', margin: '0 0 8px 0' }}>Foods to Eat</h4>
+                <p style={{ margin: 0, fontSize: '13px', whiteSpace: 'pre-line', color: 'var(--text-main)' }}>{selectedViewPlan.foodsToEat || 'None specified.'}</p>
+              </div>
+            </div>
+
+            {/* Meals Grid */}
+            <h3 style={{ marginBottom: '12px', color: 'var(--text-main)' }}>Diet Schedule</h3>
+            <div className="table-container" style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+              <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+                <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-dark)', zIndex: 1 }}>
+                  <tr style={{ background: 'var(--bg-main)' }}>
+                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', width: '60px' }}>Day</th>
+                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Breakfast</th>
+                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Lunch</th>
+                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Snacks</th>
+                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Dinner</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {selectedViewPlan.meals?.map((m) => (
+                    <tr key={m.dayNumber}>
+                      <td style={{ padding: '8px 12px', fontWeight: 'bold', fontSize: '11px', textAlign: 'center', color: 'var(--text-main)' }}>Day {m.dayNumber}</td>
+                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.breakfast}</td>
+                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.lunch}</td>
+                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.snacks}</td>
+                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.dinner}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
+              <button
+                className="btn-primary"
+                style={{ padding: '10px 24px' }}
+                onClick={() => setSelectedViewPlan(null)}
+              >
+                Close View
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
-
 export default SuperAdminDashboard;

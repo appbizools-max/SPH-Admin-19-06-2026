@@ -3,7 +3,7 @@ import { db } from '../../firebase';
 import { auth } from '../../firebase';
 import { initializeApp } from 'firebase/app';
 import { getAuth as getSecondaryAuth, createUserWithEmailAndPassword } from 'firebase/auth';
-import { collection, getDocs, doc, setDoc, deleteDoc, addDoc, updateDoc } from 'firebase/firestore';
+import { collection, getDocs, doc, setDoc, deleteDoc, addDoc, updateDoc, query, where } from 'firebase/firestore';
 import { useAuth } from '../../contexts/AuthContext';
 import { Plus, Trash2, Eye, EyeOff, X } from 'lucide-react';
 
@@ -120,6 +120,28 @@ const AddStaff = () => {
       const branch = newStaff.branchId ? branches.find(b => b.id === newStaff.branchId) : null;
       const emailToUse = newStaff.email ? newStaff.email.toLowerCase().trim() : '';
 
+      // Check if email already exists in Firestore
+      if (isEmailRole && emailToUse) {
+        const qEmail = query(collection(db, 'users'), where('email', '==', emailToUse));
+        const emailSnap = await getDocs(qEmail);
+        if (!emailSnap.empty) {
+          alert('Failed to authorize staff: A user with this email address already exists in the system.');
+          setIsCreatingStaff(false);
+          return;
+        }
+      }
+
+      // Check if phone number already exists in Firestore
+      if (cleanPhone) {
+        const qPhone = query(collection(db, 'users'), where('phone', '==', cleanPhone));
+        const phoneSnap = await getDocs(qPhone);
+        if (!phoneSnap.empty) {
+          alert('Failed to authorize staff: A user with this phone number already exists in the system.');
+          setIsCreatingStaff(false);
+          return;
+        }
+      }
+
       if (isEmailRole) {
         const secondaryApp = initializeApp(auth.app.options, 'SecondaryApp_HR_Staff_' + Date.now());
         const secondaryAuth = getSecondaryAuth(secondaryApp);
@@ -178,7 +200,11 @@ const AddStaff = () => {
       alert('Staff member authorized successfully!');
     } catch (error) {
       console.error('Error authorizing staff:', error);
-      alert('Failed to authorize staff: ' + error.message);
+      if (error.code === 'auth/email-already-in-use') {
+        alert('Failed to authorize staff: This email address is already registered in Firebase Authentication. Since this staff member was previously deleted from the portal, their login account must be deleted from the Firebase Console (Authentication tab) before you can re-register them with this email.');
+      } else {
+        alert('Failed to authorize staff: ' + error.message);
+      }
     } finally {
       setIsCreatingStaff(false);
     }
@@ -189,7 +215,7 @@ const AddStaff = () => {
       try {
         await deleteDoc(doc(db, 'users', staffId));
         fetchStaff();
-        alert('Staff member removed successfully.');
+        alert('Staff member removed from database successfully.\n\nNote: To re-add this staff member with the same email, you must also delete their account from the Firebase Authentication console.');
       } catch (error) {
         console.error('Error removing staff:', error);
         alert('Failed to remove staff.');

@@ -5,7 +5,7 @@ import { auth, db, storage } from '../firebase';
 import { signOut } from 'firebase/auth';
 import { collection, query, where, getDocs, addDoc, doc, updateDoc, orderBy, limit } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { LogOut, Users, Plus, Upload, X, FileImage, Camera, Eye, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Activity, Clock, FileText, Briefcase, ExternalLink, ChevronLeft, ChevronRight, Coins } from 'lucide-react';
+import { LogOut, Users, Plus, Upload, X, FileImage, Camera, Eye, EyeOff, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Activity, Clock, FileText, Briefcase, ExternalLink, ChevronLeft, ChevronRight, Coins } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
 import { getAuth as getSecondaryAuth, createUserWithEmailAndPassword } from 'firebase/auth';
 import { setDoc } from 'firebase/firestore';
@@ -28,6 +28,7 @@ const BranchDashboard = () => {
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [showAddStaffModal, setShowAddStaffModal] = useState(false);
   const [isAddingStaff, setIsAddingStaff] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [newStaffData, setNewStaffData] = useState({
     name: '',
     phone: '',
@@ -41,6 +42,7 @@ const BranchDashboard = () => {
   });
   // Pharmacy Revenue State
   const [medicineTransactions, setMedicineTransactions] = useState([]);
+  const [medicineForms, setMedicineForms] = useState([]);
   const [pharmacySearch, setPharmacySearch] = useState('');
   const [pharmacyFromDate, setPharmacyFromDate] = useState(new Date().toISOString().split('T')[0]);
   const [pharmacyToDate, setPharmacyToDate] = useState(new Date().toISOString().split('T')[0]);
@@ -106,7 +108,31 @@ const BranchDashboard = () => {
     const targetBranchName = userData?.role === 'hr' ? userData?.branchName : (userData?.name || 'Unknown Branch');
     const isRestrictedOff = newStaffData.restricted === 'off';
     try {
-      const isEmailRole = ['staff', 'hr', 'receptionist'].includes(newStaffData.role);
+      const isEmailRole = ['staff', 'hr'].includes(newStaffData.role);
+      const emailToUse = newStaffData.email ? newStaffData.email.toLowerCase().trim() : '';
+      const cleanPhone = newStaffData.phone ? newStaffData.phone.replace(/\D/g, '').slice(-10) : '';
+
+      // Check if email already exists in Firestore
+      if (isEmailRole && emailToUse) {
+        const qEmail = query(collection(db, 'users'), where('email', '==', emailToUse));
+        const emailSnap = await getDocs(qEmail);
+        if (!emailSnap.empty) {
+          alert('Failed to add staff: A user with this email address already exists in the system.');
+          setIsAddingStaff(false);
+          return;
+        }
+      }
+
+      // Check if phone number already exists in Firestore
+      if (cleanPhone) {
+        const qPhone = query(collection(db, 'users'), where('phone', '==', cleanPhone));
+        const phoneSnap = await getDocs(qPhone);
+        if (!phoneSnap.empty) {
+          alert('Failed to add staff: A user with this phone number already exists in the system.');
+          setIsAddingStaff(false);
+          return;
+        }
+      }
 
       if (isEmailRole) {
         if (!newStaffData.email || !newStaffData.password) {
@@ -115,10 +141,9 @@ const BranchDashboard = () => {
           return;
         }
 
-        const secondaryApp = initializeApp(auth.app.options, 'SecondaryApp_Staff');
+        const secondaryApp = initializeApp(auth.app.options, 'SecondaryApp_Staff_' + Date.now());
         const secondaryAuth = getSecondaryAuth(secondaryApp);
 
-        const emailToUse = newStaffData.email.toLowerCase().trim();
         const userCredential = await createUserWithEmailAndPassword(secondaryAuth, emailToUse, newStaffData.password);
         const newUserId = userCredential.user.uid;
 
@@ -128,7 +153,7 @@ const BranchDashboard = () => {
 
         await setDoc(doc(db, 'users', newUserId), {
           name: displayName,
-          phone: newStaffData.phone ? newStaffData.phone.replace(/\D/g, '').slice(-10) : '',
+          phone: cleanPhone,
           email: emailToUse,
           role: newStaffData.role,
           branchId: isRestrictedOff ? '' : targetBranchId,
@@ -144,7 +169,6 @@ const BranchDashboard = () => {
         await secondaryAuth.signOut();
       } else {
         // Doctor: phone based
-        const cleanPhone = newStaffData.phone.replace(/\D/g, '').slice(-10);
         await addDoc(collection(db, 'users'), {
           name: newStaffData.name,
           phone: cleanPhone,
@@ -166,7 +190,11 @@ const BranchDashboard = () => {
       alert('Staff member added successfully!');
     } catch (error) {
       console.error('Error adding staff:', error);
-      alert('Failed to add staff: ' + error.message);
+      if (error.code === 'auth/email-already-in-use') {
+        alert('Failed to add staff: This email address is already registered in Firebase Authentication. Since this staff member was previously deleted from the portal, their login account must be deleted from the Firebase Console (Authentication tab) before you can re-register them with this email.');
+      } else {
+        alert('Failed to add staff: ' + error.message);
+      }
     } finally {
       setIsAddingStaff(false);
     }
@@ -256,6 +284,22 @@ const BranchDashboard = () => {
     }
   };
 
+  const fetchMedicineForms = async () => {
+    const targetBranchId = userData?.role === 'hr' ? userData?.branchId : user?.uid;
+    if (!targetBranchId) return;
+    try {
+      const q = query(collection(db, 'medicine_forms'), where('branchId', '==', targetBranchId));
+      const snap = await getDocs(q);
+      const data = [];
+      snap.forEach(d => {
+        data.push({ id: d.id, ...d.data() });
+      });
+      setMedicineForms(data);
+    } catch (e) {
+      console.error('Error fetching branch medicine forms:', e);
+    }
+  };
+
   const parseHTMLDateToDateObj = (htmlDateStr) => {
     if (!htmlDateStr) return null;
     const parts = htmlDateStr.split('-');
@@ -308,6 +352,90 @@ const BranchDashboard = () => {
   const pharmacyUpi = filteredPharmacyTransactions.filter(t => ['upi', 'phonepe', 'gpay'].includes(t.method)).reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
   const pharmacyCard = filteredPharmacyTransactions.filter(t => t.method === 'card').reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
+  // Filter medicine forms based on active branch dashboard selections
+  const parseGBDateToDateObj = (dateStr) => {
+    if (!dateStr) return null;
+    const parts = dateStr.split('/');
+    if (parts.length === 3) {
+      return new Date(parseInt(parts[2], 10), parseInt(parts[1], 10) - 1, parseInt(parts[0], 10));
+    }
+    return null;
+  };
+
+  const filteredMedicineForms = medicineForms.filter(form => {
+    let matchSearch = true;
+    if (pharmacySearch.trim()) {
+      const s = pharmacySearch.toLowerCase();
+      matchSearch = (form.patientName && form.patientName.toLowerCase().includes(s)) ||
+        (form.phone && form.phone.includes(s));
+    }
+
+    let matchDate = true;
+    if (pharmacyFromDate || pharmacyToDate) {
+      const rawDateStr = form.createdAt || form.formDate;
+      if (rawDateStr) {
+        let d = null;
+        if (rawDateStr?.toDate) {
+          d = rawDateStr.toDate();
+        } else if (typeof rawDateStr === 'string') {
+          if (rawDateStr.includes('/')) {
+            d = parseGBDateToDateObj(rawDateStr);
+          } else if (rawDateStr.includes('-') && rawDateStr.split('-')[0].length === 4 && rawDateStr.length <= 10) {
+            d = parseHTMLDateToDateObj(rawDateStr);
+          } else {
+            d = new Date(rawDateStr);
+          }
+        } else {
+          d = new Date(rawDateStr);
+        }
+
+        if (d && !isNaN(d.getTime())) {
+          d.setHours(0, 0, 0, 0);
+          if (pharmacyFromDate) {
+            const fromD = parseHTMLDateToDateObj(pharmacyFromDate);
+            if (fromD && d < fromD) matchDate = false;
+          }
+          if (pharmacyToDate) {
+            const toD = parseHTMLDateToDateObj(pharmacyToDate);
+            if (toD && d > toD) matchDate = false;
+          }
+        } else {
+          if (pharmacyFromDate || pharmacyToDate) matchDate = false;
+        }
+      } else {
+        if (pharmacyFromDate || pharmacyToDate) matchDate = false;
+      }
+    }
+    return matchSearch && matchDate;
+  });
+
+  const medFormsTotalRevenue = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
+  const medFormsTotalMonths = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.duration) || 0), 0);
+  const avgRevPerMonthOverall = medFormsTotalMonths > 0 ? (medFormsTotalRevenue / medFormsTotalMonths) : 0;
+
+  // Doctor-wise Average Revenue Per Month for this branch
+  const doctorWiseAvgRevenue = (() => {
+    const docStats = {};
+    filteredMedicineForms.forEach(f => {
+      const docName = f.doctorName || 'Unknown Doctor';
+      if (!docStats[docName]) {
+        docStats[docName] = { revenue: 0, months: 0 };
+      }
+      docStats[docName].revenue += (Number(f.amountPaid) || 0);
+      docStats[docName].months += (Number(f.duration) || 0);
+    });
+
+    return Object.entries(docStats).map(([doctorName, stats]) => {
+      const avg = stats.months > 0 ? (stats.revenue / stats.months) : 0;
+      return {
+        doctorName,
+        revenue: stats.revenue,
+        months: stats.months,
+        avg
+      };
+    }).sort((a, b) => b.revenue - a.revenue);
+  })();
+
   const handlePharmacyExportToExcel = () => {
     if (filteredPharmacyTransactions.length === 0) {
       alert("No data available to export.");
@@ -349,6 +477,7 @@ const BranchDashboard = () => {
       fetchActivityLogs();
       fetchLeaveRequests();
       fetchMedicineTransactions();
+      fetchMedicineForms();
     }
   }, [user, userData]);
 
@@ -825,50 +954,108 @@ const BranchDashboard = () => {
               </div>
             </div>
 
-            <div className="table-container glass-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th>S.N.O</th>
-                    <th>Patient Name</th>
-                    <th>Amount</th>
-                    <th>Method</th>
-                    <th>Date / Time</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredPharmacyTransactions.length === 0 ? (
-                    <tr>
-                      <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No pharmacy transactions match your filters.</td>
-                    </tr>
-                  ) : (
-                    filteredPharmacyTransactions.map((tr, index) => (
-                      <tr key={tr.id}>
-                        <td data-label="S.N.O">{index + 1}</td>
-                        <td data-label="Patient Name" style={{ fontWeight: 500 }}>{tr.patientName || 'N/A'}</td>
-                        <td data-label="Amount" style={{ fontWeight: 'bold' }}>₹{tr.amount}</td>
-                        <td data-label="Method">
-                          <span className="badge" style={{
-                            background: tr.method === 'cash' ? 'rgba(245, 158, 11, 0.1)' :
-                              ['upi', 'phonepe', 'gpay'].includes(tr.method) ? 'rgba(14, 165, 233, 0.1)' : 'rgba(16, 185, 129, 0.1)',
-                            color: tr.method === 'cash' ? '#f59e0b' :
-                              ['upi', 'phonepe', 'gpay'].includes(tr.method) ? '#0ea5e9' : '#10b981'
-                          }}>
-                            {tr.method?.toUpperCase()}
-                          </span>
-                        </td>
-                        <td data-label="Date / Time">
-                          {tr.timestamp ? (tr.timestamp.toDate ? tr.timestamp.toDate().toLocaleString() : new Date(tr.timestamp).toLocaleString()) : 'N/A'}
-                        </td>
-                        <td data-label="Status">
-                          <span className="badge badge-primary" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>PAID</span>
-                        </td>
+            {/* Average Revenue Per Revenue Month Stats */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Medicine Revenue (Prescriptions)</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#8b5cf6' }}>₹{medFormsTotalRevenue.toLocaleString('en-IN')}</span>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{filteredMedicineForms.length} Prescription Forms</span>
+              </div>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #ec4899', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Subscription Months</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#ec4899' }}>{medFormsTotalMonths} Months</span>
+              </div>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #14b8a6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Avg Revenue Per Month (Overall)</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#14b8a6' }}>₹{Math.round(avgRevPerMonthOverall).toLocaleString('en-IN')}</span>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Formula: Total Revenue ÷ Total Months</span>
+              </div>
+            </div>
+
+            {/* Layout Grid for Pharmacy Transactions & Doctor Breakdown */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: '20px', marginBottom: '24px' }}>
+              {/* Left Column: Transaction list */}
+              <div className="table-container glass-panel" style={{ padding: '20px', height: 'fit-content' }}>
+                <h3 style={{ marginBottom: '16px', fontSize: '1rem', fontWeight: 700 }}>Pharmacy Transactions</h3>
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
+                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>S.N.O</th>
+                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Patient Name</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Amount</th>
+                        <th style={{ textAlign: 'center', padding: '8px 10px' }}>Method</th>
+                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Date / Time</th>
+                        <th style={{ textAlign: 'center', padding: '8px 10px' }}>Status</th>
                       </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
+                    </thead>
+                    <tbody>
+                      {filteredPharmacyTransactions.length === 0 ? (
+                        <tr>
+                          <td colSpan="6" style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>No pharmacy transactions match your filters.</td>
+                        </tr>
+                      ) : (
+                        filteredPharmacyTransactions.map((tr, index) => (
+                          <tr key={tr.id} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                            <td data-label="S.N.O" style={{ padding: '8px 10px' }}>{index + 1}</td>
+                            <td data-label="Patient Name" style={{ fontWeight: 500, padding: '8px 10px' }}>{tr.patientName || 'N/A'}</td>
+                            <td data-label="Amount" style={{ textAlign: 'right', fontWeight: 'bold', padding: '8px 10px' }}>₹{tr.amount}</td>
+                            <td data-label="Method" style={{ textAlign: 'center', padding: '8px 10px' }}>
+                              <span className="badge" style={{
+                                background: tr.method === 'cash' ? 'rgba(245, 158, 11, 0.1)' :
+                                  ['upi', 'phonepe', 'gpay'].includes(tr.method) ? 'rgba(14, 165, 233, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+                                color: tr.method === 'cash' ? '#f59e0b' :
+                                  ['upi', 'phonepe', 'gpay'].includes(tr.method) ? '#0ea5e9' : '#10b981'
+                              }}>
+                                {tr.method?.toUpperCase()}
+                              </span>
+                            </td>
+                            <td data-label="Date / Time" style={{ padding: '8px 10px' }}>
+                              {tr.timestamp ? (tr.timestamp.toDate ? tr.timestamp.toDate().toLocaleString() : new Date(tr.timestamp).toLocaleString()) : 'N/A'}
+                            </td>
+                            <td data-label="Status" style={{ textAlign: 'center', padding: '8px 10px' }}>
+                              <span className="badge badge-primary" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>PAID</span>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Right Column: Doctor breakdown */}
+              <div className="glass-panel" style={{ padding: '20px', height: 'fit-content' }}>
+                <h3 style={{ marginBottom: '16px', fontSize: '1rem', fontWeight: 700 }}>Doctor-wise Average Revenue Per Month</h3>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="glass-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
+                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Doctor</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Revenue</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Months</th>
+                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Avg / Month</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {doctorWiseAvgRevenue.length === 0 ? (
+                        <tr>
+                          <td colSpan="4" style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>No data available</td>
+                        </tr>
+                      ) : (
+                        doctorWiseAvgRevenue.map(d => (
+                          <tr key={d.doctorName} style={{ borderBottom: '1px solid var(--border-color)' }}>
+                            <td style={{ fontWeight: 600, padding: '8px 10px' }}>{d.doctorName}</td>
+                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>₹{d.revenue.toLocaleString('en-IN')}</td>
+                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>{d.months} M</td>
+                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary-color)', padding: '8px 10px' }}>₹{Math.round(d.avg).toLocaleString('en-IN')}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           </div>
         )}
@@ -1331,15 +1518,25 @@ const BranchDashboard = () => {
                   </div>
                   <div className="form-group">
                     <label className="form-label">Password</label>
-                    <input
-                      type="password"
-                      className="glass-input"
-                      required
-                      value={newStaffData.password}
-                      onChange={e => setNewStaffData({ ...newStaffData, password: e.target.value })}
-                      placeholder="••••••••"
-                      minLength="6"
-                    />
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        className="glass-input"
+                        required
+                        value={newStaffData.password}
+                        onChange={e => setNewStaffData({ ...newStaffData, password: e.target.value })}
+                        placeholder="••••••••"
+                        minLength="6"
+                        style={{ paddingRight: '40px' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
+                      >
+                        {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
