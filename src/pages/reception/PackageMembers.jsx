@@ -39,7 +39,6 @@ const PackageMembers = () => {
   const [modalVisible, setModalVisible] = useState(false);
   const [patientName, setPatientName] = useState('');
   const [patientMobile, setPatientMobile] = useState('');
-  const [packageName, setPackageName] = useState('Standard Homeopathy Package');
   const [totalAmount, setTotalAmount] = useState('');
   const [paidAmount, setPaidAmount] = useState('0');
 
@@ -119,8 +118,7 @@ const PackageMembers = () => {
     const queryLower = text.toLowerCase();
     const filtered = packageMembers.filter(member =>
       member.patientName?.toLowerCase().includes(queryLower) ||
-      member.patientMobile?.includes(queryLower) ||
-      member.packageName?.toLowerCase().includes(queryLower)
+      member.patientMobile?.includes(queryLower)
     );
     setFilteredMembers(filtered);
   };
@@ -177,7 +175,7 @@ const PackageMembers = () => {
         patientId: selectedPatientId || '',
         patientName: patientName.trim(),
         patientMobile: patientMobile.trim(),
-        packageName: packageName.trim(),
+        packageName: 'Standard Homeopathy Package',
         totalAmount: total,
         paidAmount: paid,
         balanceAmount: balance,
@@ -194,7 +192,6 @@ const PackageMembers = () => {
       // Clear states
       setPatientName('');
       setPatientMobile('');
-      setPackageName('Standard Homeopathy Package');
       setTotalAmount('');
       setPaidAmount('0');
       setSelectedPatientId(null);
@@ -261,7 +258,6 @@ const PackageMembers = () => {
             <tr>
               <th>Patient</th>
               <th>Contact</th>
-              <th>Package</th>
               <th>Duration</th>
               <th>Total</th>
               <th>Paid</th>
@@ -283,7 +279,6 @@ const PackageMembers = () => {
                   <tr key={member.id}>
                     <td style={{ fontWeight: 600 }}>{member.patientName}</td>
                     <td>{member.patientMobile}</td>
-                    <td>{member.packageName}</td>
                     <td>{member.startDate} to {member.endDate}</td>
                     <td>₹{member.totalAmount}</td>
                     <td style={{ color: 'var(--primary-color)', fontWeight: 600 }}>₹{member.paidAmount}</td>
@@ -305,125 +300,122 @@ const PackageMembers = () => {
 
       {/* Modal */}
       {modalVisible && (
-        <div className="modal-backdrop" style={{ display: 'flex', position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, justifyContent: 'center', alignItems: 'center' }}>
-          <div className="glass-panel" style={{ width: '500px', padding: '32px', position: 'relative', background: 'var(--bg-panel)', border: '1px solid rgba(255,255,255,0.1)' }}>
-            <div className="flex-between" style={{ marginBottom: '20px' }}>
-              <h3>Add Package Member</h3>
-              <button onClick={() => setModalVisible(false)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>
-                <X size={20} />
+        <div className="modal-backdrop" style={{ display: 'flex', position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1000, justifyContent: 'center', alignItems: 'center', backdropFilter: 'blur(4px)' }}>
+          <div style={{ width: '500px', padding: '32px', position: 'relative', backgroundColor: '#fff', borderRadius: '16px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1), 0 10px 10px -5px rgba(0,0,0,0.04)', border: '1px solid #e2e8f0' }}>
+            <div className="flex-between" style={{ marginBottom: '24px' }}>
+              <h3 style={{ margin: 0, fontSize: '18px', color: '#0f172a', fontWeight: '800' }}>Add Package Member</h3>
+              <button onClick={() => setModalVisible(false)} style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer', color: '#64748b', width: '32px', height: '32px', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <X size={18} />
               </button>
             </div>
 
             <form onSubmit={handleSaveMember}>
-              <div className="form-group" style={{ marginBottom: '12px' }}>
-                <label className="form-label">Search Patient (Min 3 chars)</label>
+              <div style={{ marginBottom: '16px', position: 'relative' }}>
+                <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Search Patient (Min 3 chars)</label>
                 <input
                   type="text"
-                  className="glass-input"
                   placeholder="Type patient name or phone..."
                   value={patientSearch}
                   onChange={(e) => searchPatients(e.target.value)}
+                  style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none', transition: 'border-color 0.2s' }}
+                  onFocus={(e) => e.target.style.borderColor = 'var(--primary-color)'}
+                  onBlur={(e) => e.target.style.borderColor = '#cbd5e1'}
                 />
                 {patientSearchResults.length > 0 && (
-                  <div style={{ background: '#2d3748', border: '1px solid #4a5568', borderRadius: '8px', marginTop: '4px', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #e2e8f0', borderRadius: '8px', marginTop: '4px', overflow: 'hidden', zIndex: 10, boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06)' }}>
                     {patientSearchResults.map((p) => (
                       <div
                         key={p.id}
-                        style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #4a5568' }}
+                        style={{ padding: '10px 16px', cursor: 'pointer', borderBottom: '1px solid #f1f5f9' }}
                         onClick={() => handleSelectPatient(p)}
+                        onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f8fafc'}
+                        onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
                       >
-                        <div style={{ fontWeight: 600, fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', color: '#ffffff' }}>
+                        <div style={{ fontWeight: 600, fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
                           <span>{p.fullName}</span>
                           {(p.source === 'appointments' || p._type === 'online' || p.source === 'UserApp') && (
-                            <span style={{ fontSize: '8px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '1px 4px', borderRadius: '4px', fontWeight: '800' }}>APP</span>
+                            <span style={{ fontSize: '9px', background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>APP</span>
                           )}
                           {p.packageId && (
-                            <span style={{ fontSize: '8px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '1px 4px', borderRadius: '4px', fontWeight: '800' }}>PKG</span>
+                            <span style={{ fontSize: '9px', background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0', padding: '2px 6px', borderRadius: '4px', fontWeight: '800' }}>PKG</span>
                           )}
                         </div>
-                        <div style={{ fontSize: '11px', color: '#a0aec0', marginTop: '2px' }}>{p.phone}</div>
+                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', display: 'flex', gap: '12px' }}>
+                          <span>{p.phone}</span>
+                          {p.branchName && <span>• {p.branchName}</span>}
+                        </div>
                       </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              <div className="form-group" style={{ marginBottom: '12px' }}>
-                <label className="form-label">Patient Name *</label>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Patient Name *</label>
                 <input
                   type="text"
-                  className="glass-input"
                   required
                   value={patientName}
                   onChange={(e) => setPatientName(e.target.value)}
+                  style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}
                 />
               </div>
 
-              <div className="form-group" style={{ marginBottom: '12px' }}>
-                <label className="form-label">Patient Mobile *</label>
+              <div style={{ marginBottom: '16px' }}>
+                <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Patient Mobile *</label>
                 <input
                   type="text"
-                  className="glass-input"
                   required
                   value={patientMobile}
                   onChange={(e) => setPatientMobile(e.target.value)}
+                  style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}
                 />
               </div>
 
-              <div className="form-group" style={{ marginBottom: '12px' }}>
-                <label className="form-label">Package Name</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={packageName}
-                  onChange={(e) => setPackageName(e.target.value)}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-                <div className="form-group">
-                  <label className="form-label">Total Amount (₹) *</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '16px' }}>
+                <div>
+                  <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Total Amount (₹) *</label>
                   <input
                     type="number"
-                    className="glass-input"
                     required
                     value={totalAmount}
                     onChange={(e) => setTotalAmount(e.target.value)}
+                    style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}
                   />
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Advance Paid (₹)</label>
+                <div>
+                  <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Advance Paid (₹)</label>
                   <input
                     type="number"
-                    className="glass-input"
                     value={paidAmount}
                     onChange={(e) => setPaidAmount(e.target.value)}
+                    style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '24px' }}>
-                <div className="form-group">
-                  <label className="form-label">Start Date</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '32px' }}>
+                <div>
+                  <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Start Date</label>
                   <input
                     type="date"
-                    className="glass-input"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
+                    style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}
                   />
                 </div>
-                <div className="form-group">
-                  <label className="form-label">End Date</label>
+                <div>
+                  <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>End Date</label>
                   <input
                     type="date"
-                    className="glass-input"
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
+                    style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #cbd5e1', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}
                   />
                 </div>
               </div>
 
-              <button type="submit" className="btn-primary" style={{ width: '100%' }}>
+              <button type="submit" className="btn-primary" style={{ width: '100%', padding: '14px', fontSize: '15px', fontWeight: '700', borderRadius: '8px', boxShadow: '0 4px 6px -1px rgba(37, 142, 200, 0.2)' }}>
                 Register Package Membership
               </button>
             </form>

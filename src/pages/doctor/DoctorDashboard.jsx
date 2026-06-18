@@ -240,9 +240,9 @@ const DoctorDashboard = () => {
   const [consultationSubTab, setConsultationSubTab] = useState('clinical'); // clinical, nutrition
   const [prescriptionText, setPrescriptionText] = useState('');
   const [followUpDate, setFollowUpDate] = useState('');
-  const [followUpInterval, setFollowUpInterval] = useState('15 days');
+  const [followUpInterval, setFollowUpInterval] = useState('No Follow-up');
   const [submitting, setSubmitting] = useState(false);
-  
+
   const handleFollowUpIntervalChange = (val) => {
     setFollowUpInterval(val);
     if (val === 'No Follow-up') {
@@ -250,9 +250,7 @@ const DoctorDashboard = () => {
       return;
     }
     const today = new Date();
-    if (val === '15 days') {
-      today.setDate(today.getDate() + 15);
-    } else if (val === '1 month') {
+    if (val === '1 month') {
       today.setMonth(today.getMonth() + 1);
     } else if (val === '2 months') {
       today.setMonth(today.getMonth() + 2);
@@ -260,6 +258,10 @@ const DoctorDashboard = () => {
       today.setMonth(today.getMonth() + 3);
     } else if (val === '4 months') {
       today.setMonth(today.getMonth() + 4);
+    } else if (val === '5 months') {
+      today.setMonth(today.getMonth() + 5);
+    } else if (val === '6 months') {
+      today.setMonth(today.getMonth() + 6);
     }
     const yyyy = today.getFullYear();
     const mm = String(today.getMonth() + 1).padStart(2, '0');
@@ -269,7 +271,7 @@ const DoctorDashboard = () => {
 
   const [medicalHistory, setMedicalHistory] = useState('');
   const [medicines, setMedicines] = useState([]);
-  const [newMedicine, setNewMedicine] = useState({ name: '', type: 'Tablet', timing: 'Morning, Evening' });
+  const [newMedicine, setNewMedicine] = useState({ name: '', type: 'Tablet', timing: '1-0-1 (Morning, Night)', duration: '1 Month' });
   const [prescriptionFiles, setPrescriptionFiles] = useState([]);
   const [successToast, setSuccessToast] = useState('');
 
@@ -447,7 +449,7 @@ const DoctorDashboard = () => {
   const [nutritionBmi, setNutritionBmi] = useState(0);
   const [nutritionAmount, setNutritionAmount] = useState('500');
   const [nutritionDeficiencies, setNutritionDeficiencies] = useState([]);
-  const [nutritionDisorders, setNutritionDisorders] = useState({ sugar: false, bp: false, thyroid: false });
+  const [nutritionDisorders, setNutritionDisorders] = useState([]);
   const [nutritionOtherDiseases, setNutritionOtherDiseases] = useState('');
   const [nutritionSymptoms, setNutritionSymptoms] = useState('');
   const [nutritionAvoid, setNutritionAvoid] = useState('');
@@ -460,7 +462,7 @@ const DoctorDashboard = () => {
   const [isEditingMealsModalOpen, setIsEditingMealsModalOpen] = useState(false);
   const [generatingPdfId, setGeneratingPdfId] = useState(null);
 
-  const generatePrefilledDiet = (age, deficiencies = [], disorders = {}) => {
+  const generatePrefilledDiet = (age, deficiencies = [], disorders = []) => {
     const baseBreakfast = ["Vegetable Poha", "Oats Upma", "2 Veg Idli with Sambar", "Besan Chilla", "Vegetable Vermicelli"];
     const baseLunch = ["2 Multigrain Rotis, Mixed Veg Curry, Dal Tadka, Salad", "Brown Rice, Palak Dal, Curd, Cabbage Dry Curry", "2 Jowar Rotis, Bhindi Masala, Lentil soup", "Brown Rice, Rajma Curry, Cucumber Raita"];
     const baseSnack = ["Roasted Makhana", "Sprouts Salad", "Roasted Chana", "Handful of Almonds & Walnuts", "Buttermilk with Cumin"];
@@ -560,21 +562,21 @@ const DoctorDashboard = () => {
         }
       }
 
-      if (disorders.sugar) {
+      if (disorders.includes("Sugar (Diabetes)")) {
         b = b.replace(/Idli/i, "Ragi Idli").replace(/Poha/i, "Methi Poha").replace(/Upma/i, "Millet Upma");
         l = l.replace(/Brown Rice/i, "Millet Khichdi").replace(/Rotis/i, "Missi Rotis (Chana flour)");
         s = s.replace(/Chikki/i, "Roasted Walnuts");
         d = d.replace(/Khichdi/i, "Millet Khichdi").replace(/Roti/i, "Missi Roti");
       }
 
-      if (disorders.bp) {
+      if (disorders.includes("High BP (Hypertension)")) {
         b = b + " (Low Sodium)";
         l = l + " (No added salt)";
         s = s + " (Unsalted)";
         d = d + " (Low Sodium)";
       }
 
-      if (disorders.thyroid) {
+      if (disorders.includes("Thyroid")) {
         l = l.replace(/Cabbage/i, "Lauki").replace(/Soya/i, "Paneer");
       }
 
@@ -603,17 +605,62 @@ const DoctorDashboard = () => {
     let avoid = [];
     let eat = [];
 
-    if (nutritionDisorders.sugar) {
+    if (nutritionDisorders.includes("Sugar (Diabetes)")) {
       avoid.push("Refined sugar, sweets, white bread, white rice, potatoes, sweet fruits (mango, sapota, banana).");
       eat.push("Bitter gourd (Karela), fenugreek (Methi) seeds, cinnamon, jamun, raw vegetables, millets, brown rice.");
     }
-    if (nutritionDisorders.bp) {
+    if (nutritionDisorders.includes("High BP (Hypertension)")) {
       avoid.push("High-salt foods, pickles, papad, processed cheese, bakery items, canned food, salted chips.");
       eat.push("Coconut water, bananas, leafy green vegetables, garlic, watermelon, skimmed milk, low-sodium meals.");
     }
-    if (nutritionDisorders.thyroid) {
+    if (nutritionDisorders.includes("Thyroid")) {
       avoid.push("Raw cabbage, raw cauliflower, raw broccoli, raw soy nuggets, raw tofu.");
       eat.push("Cooked vegetables, iodine-rich foods, zinc-rich foods.");
+    }
+    if (nutritionDisorders.includes("Gastritis") || nutritionDisorders.includes("Acidity")) {
+      avoid.push("Spicy foods, Citrus fruits, Coffee, Alcohol, Fried foods.");
+      eat.push("Oatmeal, Ginger, Aloe vera, Melons, Lean meats, Herbal teas.");
+    }
+    if (nutritionDisorders.includes("IBS / IBD") || nutritionDisorders.includes("Bloating")) {
+      avoid.push("Beans, Onions, Garlic, Dairy, Gluten, High-FODMAP foods.");
+      eat.push("Lactose-free dairy, Quinoa, Zucchini, Spinach, Blueberries.");
+    }
+    if (nutritionDisorders.includes("SIBO")) {
+      avoid.push("Sugar, Dairy, Grains, Starchy vegetables, Legumes.");
+      eat.push("Meat, Fish, Eggs, Leafy greens, Non-starchy vegetables.");
+    }
+    if (nutritionDisorders.includes("Piles")) {
+      avoid.push("Spicy foods, Processed meats, Cheese, White flour, Fried foods.");
+      eat.push("High fiber foods, Beans, Lentils, Whole grains, Broccoli, Apples, Water.");
+    }
+    if (nutritionDisorders.includes("PCOD") || nutritionDisorders.includes("Insulin Resistance")) {
+      avoid.push("Refined carbs, Sugary drinks, Processed meats, Solid fats.");
+      eat.push("High-fiber veggies, Lean proteins, Anti-inflammatory foods, Berries.");
+    }
+    if (nutritionDisorders.includes("Hairfall")) {
+      eat.push("Eggs, Berries, Spinach, Fatty fish, Sweet potatoes, Avocados, Nuts.");
+    }
+    if (nutritionDisorders.includes("Melasma")) {
+      avoid.push("Excess sugar, Processed foods, Dairy (if sensitive).");
+      eat.push("Vitamin C foods, Citrus, Berries, Leafy greens, Antioxidants.");
+    }
+    if (nutritionDisorders.includes("Weight Gain")) {
+      eat.push("Nuts, Avocados, Whole grains, Protein-rich foods, Healthy fats, Dairy.");
+    }
+    if (nutritionDisorders.includes("Weight Loss")) {
+      avoid.push("Sugary drinks, Pastries, Fried foods, White bread.");
+      eat.push("Leafy greens, Salmon, Cruciferous veggies, Lean beef, Chicken breast.");
+    }
+    if (nutritionDisorders.includes("Height Growth")) {
+      eat.push("Milk, Yogurt, Beans, Chicken, Almonds, Leafy greens, Sweet potatoes.");
+    }
+    if (nutritionDisorders.includes("Adenoids / Tonsillitis")) {
+      avoid.push("Cold foods, Dairy (if it thickens mucus), Crunchy/hard foods.");
+      eat.push("Warm broths, Mashed potatoes, Soft fruits, Honey, Ginger tea.");
+    }
+    if (nutritionDisorders.includes("Allergies")) {
+      avoid.push("Known allergens, Processed foods with preservatives.");
+      eat.push("Anti-inflammatory foods, Turmeric, Ginger, Citrus, Berries.");
     }
 
     if (nutritionDeficiencies.includes("Iron")) {
@@ -649,17 +696,26 @@ const DoctorDashboard = () => {
     if (nutritionDeficiencies.includes("Zinc")) {
       eat.push("Zinc-rich: Chickpeas, lentils, pumpkin seeds, sesame seeds, almonds, curd, whole grains.");
     }
-
+    if (nutritionDeficiencies.includes("Sodium")) {
+      eat.push("Sodium-rich: Salt, Celery, Beets, Milk, Natural cheeses.");
+    }
+    if (nutritionDeficiencies.includes("Protein")) {
+      eat.push("Protein-rich: Chicken, Eggs, Lentils, Greek yogurt, Almonds, Quinoa, Paneer.");
+    }
+    if (nutritionDeficiencies.includes("Manganese")) {
+      eat.push("Manganese-rich: Nuts, Beans, Legumes, Oatmeal, Whole wheat, Spinach.");
+    }
+    if (nutritionDeficiencies.includes("Phosphorus")) {
+      eat.push("Phosphorus-rich: Chicken, Turkey, Pork, Seafood, Seeds, Nuts.");
+    }
     setNutritionAvoid(avoid.join("\n"));
     setNutritionEat(eat.join("\n"));
   }, [nutritionDisorders, nutritionDeficiencies]);
-
   useEffect(() => {
     const ageVal = parseInt(nutritionAge, 10) || 30;
     const prefilled = generatePrefilledDiet(ageVal, nutritionDeficiencies, nutritionDisorders);
     setNutritionMeals(prefilled);
   }, [nutritionAge, nutritionDeficiencies, nutritionDisorders]);
-
   useEffect(() => {
     const h = parseFloat(nutritionHeight) / 100;
     const w = parseFloat(nutritionWeight);
@@ -669,11 +725,9 @@ const DoctorDashboard = () => {
       setNutritionBmi(0);
     }
   }, [nutritionHeight, nutritionWeight]);
-
   const handleMealCellChange = (dayNum, field, val) => {
     setNutritionMeals(prev => prev.map(m => m.dayNumber === dayNum ? { ...m, [field]: val } : m));
   };
-
   const handleSaveNutritionPlan = async (e) => {
     e.preventDefault();
     if (!nutritionPatient) return;
@@ -743,7 +797,7 @@ const DoctorDashboard = () => {
       setNutritionWeight('');
       setNutritionBmi(0);
       setNutritionDeficiencies([]);
-      setNutritionDisorders({ sugar: false, bp: false, thyroid: false });
+      setNutritionDisorders([]);
       setNutritionOtherDiseases('');
       setNutritionSymptoms('');
       setNutritionAvoid('');
@@ -761,7 +815,6 @@ const DoctorDashboard = () => {
       setSubmittingNutrition(false);
     }
   };
-
   const loadHtml2Pdf = () => {
     return new Promise((resolve, reject) => {
       if (window.html2pdf) {
@@ -778,7 +831,7 @@ const DoctorDashboard = () => {
 
   const handleGenerateAndShareDietPDF = async (plan) => {
     if (!plan) return;
-    
+
     if (plan.pdfUrl) {
       try {
         await navigator.clipboard.writeText(plan.pdfUrl);
@@ -786,7 +839,7 @@ const DoctorDashboard = () => {
       } catch (err) {
         window.prompt("Copy Diet PDF URL:", plan.pdfUrl);
       }
-      
+
       const shareMsg = `Dear ${plan.patientName}, you can view and download your customized 30-Day Diet Plan PDF here: ${plan.pdfUrl}`;
       const waUrl = `https://wa.me/91${(plan.patientPhone || '').replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(shareMsg)}`;
       window.open(waUrl, '_blank');
@@ -846,7 +899,7 @@ const DoctorDashboard = () => {
                 <td style="padding: 4px 0;"><strong>Vitals:</strong> Ht: ${plan.height} cm | Wt: ${plan.weight} kg | BMI: ${plan.bmi}</td>
               </tr>
               <tr>
-                <td style="padding: 4px 0;"><strong>Prescribed By:</strong> Dr. ${plan.doctorName}</td>
+                <td style="padding: 4px 0;"><strong>Prescribed By:</strong> Dr. ${plan.doctorName ? plan.doctorName.replace(/^(?:dr\.?|doctor)\s+/i, '') : 'Physician'}</td>
                 <td style="padding: 4px 0;"><strong>Deficiencies:</strong> ${plan.deficiencies?.join(', ') || 'None'}</td>
               </tr>
               <tr>
@@ -1095,7 +1148,7 @@ const DoctorDashboard = () => {
             email: appt.email || '',
             appointmentDate: formattedDate,
             appointmentTime: appt.timeSlot || 'N/A',
-            doctor: appt.doctorName ? (appt.doctorName.startsWith('Dr.') ? appt.doctorName : `Dr. ${appt.doctorName}`) : 'General Doctor',
+            doctor: appt.doctorName ? `Dr. ${appt.doctorName.replace(/^(?:dr\.?|doctor)\s+/i, '')}` : 'General Doctor',
             status: mappedStatus,
             createdAt: appt.createdAt
           });
@@ -1114,17 +1167,12 @@ const DoctorDashboard = () => {
     let latestOnlineForNutri = [];
 
     const mergeAndSetPatientsList = () => {
-      // Merge walk-in and online patients; deduplicate by phone (prefer walk-in entries)
-      const phoneSet = new Set(latestWalkinsForNutri.map(p => (p.phone || '').replace(/\D/g, '').slice(-10)).filter(Boolean));
-      const merged = [...latestWalkinsForNutri];
-      latestOnlineForNutri.forEach(op => {
-        const opPhone = (op.phone || '').replace(/\D/g, '').slice(-10);
-        if (!phoneSet.has(opPhone)) {
-          merged.push(op);
-          if (opPhone) phoneSet.add(opPhone);
-        }
-      });
-      setPatientsList(merged);
+      // Merge walk-in and online patients; do not deduplicate by phone to preserve full appointment history
+      const merged = [...latestWalkinsForNutri, ...latestOnlineForNutri];
+      // Deduplicate by exact document ID to avoid react key collisions
+      const uniqueMap = new Map();
+      merged.forEach(p => uniqueMap.set(p.id, p));
+      setPatientsList(Array.from(uniqueMap.values()));
     };
 
     const qAllPat = query(collection(db, 'patients'));
@@ -1135,30 +1183,49 @@ const DoctorDashboard = () => {
       mergeAndSetPatientsList();
     });
 
-    // Also include online booked patients so they can receive nutrition plans
+    // Also include online booked patients so they can receive nutrition plans & show in History
     const qOnlinePat = query(collection(db, 'appointments'));
     const unsubscribeOnlinePat = onSnapshot(qOnlinePat, (snap) => {
       const list = [];
-      const seen = new Set();
       snap.forEach(d => {
         const appt = d.data();
         const apptPhone = (appt.phone || '').replace(/\D/g, '').slice(-10);
-        if (apptPhone && !seen.has(apptPhone)) {
-          seen.add(apptPhone);
-          list.push({
-            id: d.id,
-            _type: 'online',
-            patientId: appt.patientId || d.id, // patientId is user.uid for app-booked
-            fullName: appt.patientName || 'Online Patient',
-            phone: apptPhone,
-            registrationId: appt.registrationId || 'APP',
-            branchId: appt.branchId || '',
-            branchName: appt.branchName || '',
-            age: appt.age || '',
-            height: appt.height || '',
-            weight: appt.weight || ''
-          });
+        
+        let rawDate = appt.dateString || '';
+        if (!rawDate && appt.date) {
+          rawDate = String(appt.date).split('T')[0];
         }
+        let formattedDate = rawDate;
+        if (rawDate && rawDate.includes('-')) {
+          const parts = rawDate.split('-');
+          if (parts.length === 3 && parts[0].length === 4) {
+            formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+          }
+        }
+
+        list.push({
+          id: d.id,
+          _type: 'online',
+          patientId: appt.patientId || d.id, // patientId is user.uid for app-booked
+          fullName: appt.patientName || 'Online Patient',
+          phone: apptPhone || appt.phone,
+          registrationId: appt.registrationId || 'APP',
+          branchId: appt.branchId || '',
+          branchName: appt.branchName || '',
+          age: appt.age || '',
+          height: appt.height || '',
+          weight: appt.weight || '',
+          // Mapped fields required for History tab filtering & rendering:
+          doctor: appt.doctorName || appt.doctorId || '',
+          doctorName: appt.doctorName || appt.doctorId || '',
+          appointmentDate: formattedDate,
+          appointmentTime: appt.timeSlot || 'N/A',
+          status: appt.status || 'waiting',
+          subject: appt.subject || appt.symptoms || '',
+          complaint: appt.subject || appt.symptoms || '',
+          source: appt.source || 'UserApp',
+          createdAt: appt.createdAt
+        });
       });
       latestOnlineForNutri = list;
       mergeAndSetPatientsList();
@@ -1224,7 +1291,7 @@ const DoctorDashboard = () => {
 
   const handleStartConsultation = async (patient) => {
     try {
-      const isOnline = patient._type === 'online';
+      const isOnline = patient.source === 'appointments' || patient.source === 'UserApp' || patient.source === 'Patient App' || patient.source === 'Online' || patient._type === 'online';
       const collectionName = isOnline ? 'appointments' : 'patients';
       await updateDoc(doc(db, collectionName, patient.id), {
         status: 'in-consultation',
@@ -1252,6 +1319,13 @@ const DoctorDashboard = () => {
     if (!prescriptionText.trim() && prescriptionFiles.length === 0) {
       alert('Please write prescription notes or upload a prescription file.');
       return;
+    }
+    if (medicines && medicines.length > 0) {
+      const invalidMedicine = medicines.find(m => !m.duration || !m.duration.trim());
+      if (invalidMedicine) {
+        alert('Please specify the duration to use for all medicines (e.g. 1 Month).');
+        return;
+      }
     }
     setSubmitting(true);
     try {
@@ -1284,7 +1358,7 @@ const DoctorDashboard = () => {
         updateData.prescriptionUrl = uploadedUrls[0];
       }
 
-      const isOnline = selectedPatient._type === 'online';
+      const isOnline = selectedPatient.source === 'appointments' || selectedPatient.source === 'UserApp' || selectedPatient.source === 'Patient App' || selectedPatient.source === 'Online' || selectedPatient._type === 'online';
       const collectionName = isOnline ? 'appointments' : 'patients';
       await updateDoc(doc(db, collectionName, selectedPatient.id), updateData);
 
@@ -1439,7 +1513,7 @@ const DoctorDashboard = () => {
   return (
     <div className="app-container">
       {/* Sidebar */}
-      <aside className={`sidebar ${isCollapsed ? 'collapsed' : ''}`}>
+      <aside className={`sidebar ${isCollapsed ? 'collapsed' : ''}`} style={{ display: selectedPatient ? 'none' : 'flex' }}>
         <div style={{
           display: 'flex',
           flexDirection: isCollapsed ? 'column' : 'row',
@@ -1580,7 +1654,7 @@ const DoctorDashboard = () => {
                 Good {liveTime.getHours() < 12 ? 'Morning' : liveTime.getHours() < 17 ? 'Afternoon' : 'Evening'}
               </div>
               <div style={{ fontSize: '20px', fontWeight: '800', color: '#1565c0', lineHeight: '1.1', letterSpacing: '-0.3px' }}>
-                {userData?.name || 'Doctor'}
+                {userData?.name ? `Dr. ${userData.name.replace(/^(?:dr\.?|doctor)\s+/i, '')}` : 'Doctor'}
               </div>
               <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', marginTop: '2px' }}>
                 Physician · SPH Clinic
@@ -1754,7 +1828,7 @@ const DoctorDashboard = () => {
               {/* Welcome Card */}
               <div style={{ marginBottom: '16px' }}>
                 <h1 style={{ margin: 0, fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-main)' }}>
-                  Welcome back, {userData?.name ? userData.name.replace(/^Dr\.\s*/i, 'Dr. ') : 'Dr. Physician'}!
+                  Welcome back, {userData?.name ? `Dr. ${userData.name.replace(/^(?:dr\.?|doctor)\s+/i, '')}` : 'Dr. Physician'}!
                 </h1>
                 <p style={{ margin: '3px 0 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                   View your complete consultation schedule across all branches.
@@ -2263,68 +2337,60 @@ const DoctorDashboard = () => {
             </div>
 
             {/* Filter Bar */}
-            <div className="glass-panel" style={{ padding: '20px', marginBottom: '24px', display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'flex-end', background: 'linear-gradient(145deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0.4) 100%)', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', border: '1px solid rgba(255,255,255,0.5)' }}>
+            <div className="glass-panel" style={{ padding: '20px', marginBottom: '24px', display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center', background: 'linear-gradient(145deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0.4) 100%)', boxShadow: '0 4px 15px rgba(0,0,0,0.03)', border: '1px solid rgba(255,255,255,0.5)' }}>
 
-              <div style={{ flex: '1 1 180px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '800', color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Calendar size={12} /> Date
-                </label>
-                <input type="date" className="glass-input" style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', border: '1px solid rgba(0,0,0,0.08)' }} value={historyDate} onChange={e => { setHistoryDate(e.target.value); setHistoryMonth(''); }} />
-              </div>
-
-              <div style={{ flex: '1 1 180px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '800', color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Calendar size={12} /> Month
-                </label>
-                <input type="month" className="glass-input" style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', border: '1px solid rgba(0,0,0,0.08)' }} value={historyMonth} onChange={e => { setHistoryMonth(e.target.value); setHistoryDate(''); }} />
-              </div>
-
-              <div style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '800', color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Users size={12} /> Source
-                </label>
-                <select className="glass-input" style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', border: '1px solid rgba(0,0,0,0.08)' }} value={historySource} onChange={e => setHistorySource(e.target.value)}>
-                  <option value="All Sources">All Sources</option>
-                  <option value="Walk-in">Walk-in</option>
-                  <option value="Online">Online</option>
-                  <option value="Practo">Practo</option>
-                  <option value="Justdial">Justdial</option>
-                  <option value="Google">Google</option>
-                  <option value="Facebook">Facebook</option>
-                  <option value="Instagram">Instagram</option>
-                </select>
-              </div>
-
-              <div style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '800', color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <Clipboard size={12} /> Status
-                </label>
-                <select className="glass-input" style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', border: '1px solid rgba(0,0,0,0.08)' }} value={historyStatus} onChange={e => setHistoryStatus(e.target.value)}>
-                  <option value="All Statuses">All Statuses</option>
-                  <option value="waiting">Waiting</option>
-                  <option value="in-consultation">In Consultation</option>
-                  <option value="completed">Completed</option>
-                  <option value="done">Done</option>
-                </select>
-              </div>
-
-              <div style={{ flex: '1 1 140px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '11px', fontWeight: '800', color: 'var(--primary-color)', textTransform: 'uppercase', letterSpacing: '0.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <MapPin size={12} /> Branch
-                </label>
-                <select className="glass-input" style={{ width: '100%', backgroundColor: 'rgba(255,255,255,0.7)', border: '1px solid rgba(0,0,0,0.08)' }} value={historyBranch} onChange={e => setHistoryBranch(e.target.value)}>
-                  <option value="All Branches">All Branches</option>
-                  <option value="KPHB">KPHB</option>
-                  <option value="Chandnagar">Chandnagar</option>
-                  <option value="Dilshuknagar">Dilshuknagar</option>
-                  <option value="Nallagandla">Nallagandla</option>
-                </select>
-              </div>
-
-              <div style={{ flex: '1 1 100%', display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
-                <button className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 16px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.2)' }} onClick={() => { setHistoryDate(''); setHistoryMonth(''); setHistorySource('All Sources'); setHistoryStatus('All Statuses'); setHistoryBranch('All Branches'); setPatientSearch(''); }}>
-                  <X size={14} /> Clear Filters
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <button
+                  onClick={() => {
+                    const d = new Date();
+                    setHistoryDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+                  }}
+                  className={`btn-secondary`}
+                  style={{
+                    padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer',
+                    background: historyDate === (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })() ? 'var(--primary-color)' : 'white',
+                    color: historyDate === (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })() ? 'white' : 'var(--text-main)',
+                    border: '1px solid var(--border-color)'
+                  }}
+                >
+                  Today
                 </button>
+                <button
+                  onClick={() => {
+                    const d = new Date();
+                    d.setDate(d.getDate() - 1);
+                    setHistoryDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+                  }}
+                  className={`btn-secondary`}
+                  style={{
+                    padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer',
+                    background: historyDate === (() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })() ? 'var(--primary-color)' : 'white',
+                    color: historyDate === (() => { const d = new Date(); d.setDate(d.getDate() - 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; })() ? 'white' : 'var(--text-main)',
+                    border: '1px solid var(--border-color)'
+                  }}
+                >
+                  Yesterday
+                </button>
+                <button
+                  onClick={() => { setHistoryDate(''); setPatientSearch(''); }}
+                  className={`btn-secondary`}
+                  style={{
+                    padding: '8px 16px', borderRadius: '8px', fontSize: '13px', fontWeight: '600', cursor: 'pointer',
+                    background: !historyDate ? 'var(--primary-color)' : 'white',
+                    color: !historyDate ? 'white' : 'var(--text-main)',
+                    border: '1px solid var(--border-color)'
+                  }}
+                >
+                  Both
+                </button>
+              </div>
+
+              <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center' }}>
+                {(historyDate || patientSearch) && (
+                  <button className="btn-secondary" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', padding: '8px 16px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.2)', cursor: 'pointer' }} onClick={() => { setHistoryDate(''); setPatientSearch(''); }}>
+                    <X size={14} /> Clear Filters
+                  </button>
+                )}
               </div>
             </div>
 
@@ -2749,7 +2815,7 @@ const DoctorDashboard = () => {
                     <div style={{ marginBottom: '24px' }}>
                       <label className="form-label" style={{ marginBottom: '10px', display: 'block' }}>Deficiencies (Select all that apply)</label>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-                        {["Vitamin A", "Vitamin B", "Vitamin C", "Vitamin D", "Vitamin E", "Vitamin K", "Calcium", "Potassium", "Magnesium", "Zinc", "Iron"].map(def => {
+                        {["Vitamin A", "Vitamin B", "Vitamin C", "Vitamin D", "Vitamin E", "Vitamin K", "Calcium", "Potassium", "Magnesium", "Zinc", "Iron", "Sodium", "Protein", "Manganese", "Phosphorus"].map(def => {
                           const isChecked = nutritionDeficiencies.includes(def);
                           return (
                             <button
@@ -2780,31 +2846,32 @@ const DoctorDashboard = () => {
                     {/* Common Disorders Toggles */}
                     <div style={{ marginBottom: '24px' }}>
                       <label className="form-label" style={{ marginBottom: '10px', display: 'block' }}>Common Health Disorders</label>
-                      <div style={{ display: 'flex', gap: '24px' }}>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={nutritionDisorders.sugar}
-                            onChange={(e) => setNutritionDisorders(prev => ({ ...prev, sugar: e.target.checked }))}
-                          />
-                          Sugar (Diabetes)
-                        </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={nutritionDisorders.bp}
-                            onChange={(e) => setNutritionDisorders(prev => ({ ...prev, bp: e.target.checked }))}
-                          />
-                          High BP (Hypertension)
-                        </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', cursor: 'pointer' }}>
-                          <input
-                            type="checkbox"
-                            checked={nutritionDisorders.thyroid}
-                            onChange={(e) => setNutritionDisorders(prev => ({ ...prev, thyroid: e.target.checked }))}
-                          />
-                          Thyroid
-                        </label>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {["Sugar (Diabetes)", "High BP (Hypertension)", "Thyroid", "Gastritis", "IBS / IBD", "SIBO", "Bloating", "Acidity", "Piles", "PCOD", "Insulin Resistance", "Hairfall", "Melasma", "Weight Gain", "Weight Loss", "Height Growth", "Adenoids / Tonsillitis", "Allergies"].map(dis => {
+                          const isChecked = nutritionDisorders.includes(dis);
+                          return (
+                            <button
+                              key={dis}
+                              type="button"
+                              onClick={() => {
+                                if (isChecked) {
+                                  setNutritionDisorders(prev => prev.filter(d => d !== dis));
+                                } else {
+                                  setNutritionDisorders(prev => [...prev, dis]);
+                                }
+                              }}
+                              style={{
+                                padding: '5px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: '600',
+                                border: isChecked ? '1px solid var(--primary-color)' : '1px solid var(--border-color)',
+                                backgroundColor: isChecked ? 'rgba(168, 206, 58, 0.1)' : 'transparent',
+                                color: isChecked ? 'var(--primary-color)' : 'var(--text-main)',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              {dis}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
@@ -3254,20 +3321,27 @@ const DoctorDashboard = () => {
                         <div style={{ marginBottom: '32px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                             <label style={{ fontSize: '13px', fontWeight: '600', color: '#475569' }}>Medicines</label>
-                            <button type="button" onClick={() => { setMedicines([...medicines, { name: '', type: 'Tablet', timing: '1-0-1' }]); }} style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '6px 12px', borderRadius: '16px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 1px 2px rgba(0,0,0,0.02)' }}>
+                            <button type="button" onClick={() => { setMedicines([...medicines, { name: '', type: 'Tablet', timing: '1-0-1 (Morning, Night)', duration: '1 Month' }]); }} style={{ backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '6px 12px', borderRadius: '16px', fontSize: '12px', fontWeight: '600', color: '#475569', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px', boxShadow: '0 1px 2px rgba(0,0,0,0.02)' }}>
                               <Plus size={14} color="#258ec8" /> Add Row
                             </button>
                           </div>
 
+                          {medicines.length > 0 && (
+                            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 40px', gap: '12px', marginBottom: '8px', paddingLeft: '4px' }}>
+                              <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase' }}>Medicine Name</div>
+                              <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase' }}>Type</div>
+                              <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase' }}>Dosage</div>
+                              <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase' }}>Duration</div>
+                              <div></div>
+                            </div>
+                          )}
                           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                             {medicines.map((med, index) => (
-                              <div key={index} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 40px', gap: '12px', alignItems: 'center' }}>
+                              <div key={index} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr 1fr 40px', gap: '12px', alignItems: 'center' }}>
                                 <div>
-                                  {index === 0 && <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', marginBottom: '6px' }}>Medicine Name</div>}
                                   <input type="text" placeholder="Name..." value={med.name} onChange={(e) => { const newMeds = [...medicines]; newMeds[index].name = e.target.value; setMedicines(newMeds); }} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '12px', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1e293b' }} />
                                 </div>
                                 <div>
-                                  {index === 0 && <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', marginBottom: '6px' }}>Type</div>}
                                   <select value={med.type} onChange={(e) => { const newMeds = [...medicines]; newMeds[index].type = e.target.value; setMedicines(newMeds); }} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '12px', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1e293b' }}>
                                     <option value="Tablet">Tablet</option>
                                     <option value="Drops">Drops</option>
@@ -3276,11 +3350,32 @@ const DoctorDashboard = () => {
                                   </select>
                                 </div>
                                 <div>
-                                  {index === 0 && <div style={{ fontSize: '10px', fontWeight: '700', color: '#94a3b8', textTransform: 'uppercase', marginBottom: '6px' }}>Dosage</div>}
-                                  <input type="text" placeholder="e.g. 1-0-1" value={med.timing} onChange={(e) => { const newMeds = [...medicines]; newMeds[index].timing = e.target.value; setMedicines(newMeds); }} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '12px', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1e293b' }} />
+                                  <select value={med.timing} onChange={(e) => { const newMeds = [...medicines]; newMeds[index].timing = e.target.value; setMedicines(newMeds); }} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '12px', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1e293b' }}>
+                                    <option value="1-0-0 (Morning)">1-0-0 (Morning)</option>
+                                    <option value="0-0-1 (Night)">0-0-1 (Night)</option>
+                                    <option value="1-0-1 (Morning, Night)">1-0-1 (Morning, Night)</option>
+                                    <option value="1-1-1 (Morning, Afternoon, Night)">1-1-1 (Morning, Afternoon, Night)</option>
+                                    <option value="0-1-0 (Afternoon)">0-1-0 (Afternoon)</option>
+                                    <option value="1-1-0 (Morning, Afternoon)">1-1-0 (Morning, Afternoon)</option>
+                                    <option value="0-1-1 (Afternoon, Night)">0-1-1 (Afternoon, Night)</option>
+                                    <option value="When Required (SOS)">When Required (SOS)</option>
+                                  </select>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'flex-end', height: '100%', paddingBottom: index === 0 ? '0' : '0' }}>
-                                  <button type="button" onClick={() => setMedicines(medicines.filter((_, i) => i !== index))} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '12px 0 12px 12px' }}>
+                                <div>
+                                  <select value={med.duration || ''} onChange={(e) => { const newMeds = [...medicines]; newMeds[index].duration = e.target.value; setMedicines(newMeds); }} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', padding: '12px', borderRadius: '8px', fontSize: '14px', outline: 'none', color: '#1e293b' }}>
+                                    <option value="3 Days">3 Days</option>
+                                    <option value="5 Days">5 Days</option>
+                                    <option value="15 Days">15 Days</option>
+                                    <option value="1 Month">1 Month</option>
+                                    <option value="2 Months">2 Months</option>
+                                    <option value="3 Months">3 Months</option>
+                                    <option value="4 Months">4 Months</option>
+                                    <option value="5 Months">5 Months</option>
+                                    <option value="6 Months">6 Months</option>
+                                  </select>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', height: '100%' }}>
+                                  <button type="button" onClick={() => setMedicines(medicines.filter((_, i) => i !== index))} style={{ background: 'transparent', border: 'none', color: '#ef4444', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '8px' }}>
                                     <X size={18} />
                                   </button>
                                 </div>
@@ -3317,13 +3412,14 @@ const DoctorDashboard = () => {
                           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
                             <div>
                               <label style={{ fontSize: '12px', fontWeight: '600', color: '#475569', display: 'block', marginBottom: '8px' }}>Follow-up Interval</label>
-                               <select value={followUpInterval} onChange={(e) => handleFollowUpIntervalChange(e.target.value)} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}>
+                              <select value={followUpInterval} onChange={(e) => handleFollowUpIntervalChange(e.target.value)} style={{ width: '100%', backgroundColor: '#fff', border: '1px solid #e2e8f0', color: '#1e293b', padding: '12px 16px', borderRadius: '8px', fontSize: '14px', outline: 'none' }}>
                                 <option value="No Follow-up">No Follow-up</option>
-                                <option value="15 days">15 Days</option>
                                 <option value="1 month">1 Month</option>
                                 <option value="2 months">2 Months</option>
                                 <option value="3 months">3 Months</option>
                                 <option value="4 months">4 Months</option>
+                                <option value="5 months">5 Months</option>
+                                <option value="6 months">6 Months</option>
                               </select>
                             </div>
                             <div>
@@ -3403,7 +3499,7 @@ const DoctorDashboard = () => {
                       <div>
                         <label className="form-label" style={{ marginBottom: '8px', display: 'block' }}>Deficiencies (Select all that apply)</label>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                          {["Vitamin A", "Vitamin B", "Vitamin C", "Vitamin D", "Vitamin E", "Vitamin K", "Calcium", "Potassium", "Magnesium", "Zinc", "Iron"].map(def => {
+                          {["Vitamin A", "Vitamin B", "Vitamin C", "Vitamin D", "Vitamin E", "Vitamin K", "Calcium", "Potassium", "Magnesium", "Zinc", "Iron", "Sodium", "Protein", "Manganese", "Phosphorus"].map(def => {
                             const isChecked = nutritionDeficiencies.includes(def);
                             return (
                               <button
@@ -3434,31 +3530,32 @@ const DoctorDashboard = () => {
                       {/* Common Disorders Toggles */}
                       <div>
                         <label className="form-label" style={{ marginBottom: '8px', display: 'block' }}>Common Health Disorders</label>
-                        <div style={{ display: 'flex', gap: '20px' }}>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={nutritionDisorders.sugar}
-                              onChange={(e) => setNutritionDisorders(prev => ({ ...prev, sugar: e.target.checked }))}
-                            />
-                            Sugar (Diabetes)
-                          </label>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={nutritionDisorders.bp}
-                              onChange={(e) => setNutritionDisorders(prev => ({ ...prev, bp: e.target.checked }))}
-                            />
-                            High BP (Hypertension)
-                          </label>
-                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={nutritionDisorders.thyroid}
-                              onChange={(e) => setNutritionDisorders(prev => ({ ...prev, thyroid: e.target.checked }))}
-                            />
-                            Thyroid
-                          </label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                          {["Sugar (Diabetes)", "High BP (Hypertension)", "Thyroid", "Gastritis", "IBS / IBD", "SIBO", "Bloating", "Acidity", "Piles", "PCOD", "Insulin Resistance", "Hairfall", "Melasma", "Weight Gain", "Weight Loss", "Height Growth", "Adenoids / Tonsillitis", "Allergies"].map(dis => {
+                            const isChecked = nutritionDisorders.includes(dis);
+                            return (
+                              <button
+                                key={dis}
+                                type="button"
+                                onClick={() => {
+                                  if (isChecked) {
+                                    setNutritionDisorders(prev => prev.filter(d => d !== dis));
+                                  } else {
+                                    setNutritionDisorders(prev => [...prev, dis]);
+                                  }
+                                }}
+                                style={{
+                                  padding: '5px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: '600',
+                                  border: isChecked ? '1px solid var(--primary-color)' : '1px solid var(--border-color)',
+                                  backgroundColor: isChecked ? 'rgba(168, 206, 58, 0.1)' : 'transparent',
+                                  color: isChecked ? 'var(--primary-color)' : 'var(--text-main)',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {dis}
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 
@@ -3729,7 +3826,7 @@ const DoctorDashboard = () => {
                           {v.medicines.map((m, mIdx) => (
                             <div key={mIdx} style={{ fontSize: '13px', background: '#fff', padding: '8px 12px', borderRadius: '6px', display: 'flex', justifyContent: 'space-between' }}>
                               <span><strong>{m.name}</strong> <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>({m.type})</span></span>
-                              <span>{m.timing}</span>
+                              <span>{m.timing} {m.duration && <span style={{ color: 'var(--text-muted)' }}>({m.duration})</span>}</span>
                             </div>
                           ))}
                         </div>

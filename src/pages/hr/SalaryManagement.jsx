@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { db } from '../../firebase';
 import { collection, query, where, getDocs, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../../contexts/AuthContext';
-import { Coins, User, Clock, Trash2, Calendar, AlertTriangle } from 'lucide-react';
+import { Coins, User, Clock, Trash2, Calendar, AlertTriangle, X } from 'lucide-react';
 
 const LATE_THRESHOLD_MINUTES = 15;
 const LATE_DAYS_PER_DEDUCTION = 3;

@@ -50,7 +50,7 @@ const to24 = (hour12, minute, period) => {
 const ClockPicker = ({ value, onChange, label }) => {
   const { hour12: initH, minute: initM, period: initP } = to12(value);
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState('hour');   // 'hour' | 'minute'
+  const [mode, setMode] = useState('hour'); // 'hour' | 'minute'
   const [selHour, setSelH] = useState(initH);
   const [selMin, setSelM] = useState(initM);
   const [selPer, setSelP] = useState(initP);
@@ -82,8 +82,8 @@ const ClockPicker = ({ value, onChange, label }) => {
 
   const handDeg = mode === 'hour' ? degFor(selHour, false) : degFor(selMin, true);
   const rad = (d) => (d - 90) * (Math.PI / 180);
-  const handX = cx + R * 0.6 * Math.cos(rad(handDeg));
-  const handY = cy + R * 0.6 * Math.sin(rad(handDeg));
+  const handX = cx + R * 0.82 * Math.cos(rad(handDeg));
+  const handY = cy + R * 0.82 * Math.sin(rad(handDeg));
 
   const handleClockClick = (e) => {
     const svg = e.currentTarget;
@@ -97,10 +97,9 @@ const ClockPicker = ({ value, onChange, label }) => {
       const rawH = Math.round(angle / 30) % 12;
       const h = rawH === 0 ? 12 : rawH;
       setSelH(h);
-      setTimeout(() => setMode('minute'), 200);
+      setTimeout(() => setMode('minute'), 250);
     } else {
       const rawM = Math.round(angle / 6) % 60;
-      // snap to nearest 5
       const snapped = Math.round(rawM / 5) * 5 % 60;
       setSelM(snapped);
     }
@@ -118,16 +117,17 @@ const ClockPicker = ({ value, onChange, label }) => {
           onClick={openPicker}
           style={{
             display: 'flex', alignItems: 'center', gap: '8px',
-            background: 'rgba(255,255,255,0.04)',
-            border: '1px solid rgba(168,206,58,0.3)',
-            borderRadius: '12px',
-            padding: '9px 14px',
+            background: 'var(--glass-bg)',
+            border: '1px solid var(--glass-border)',
+            borderRadius: '8px',
+            padding: '10px 14px',
             cursor: 'pointer',
             color: 'var(--text-main)',
-            width: '100%'
+            width: '100%',
+            transition: 'all 0.3s ease'
           }}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(168,206,58,0.8)" strokeWidth="2" strokeLinecap="round">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--primary-color)" strokeWidth="2" strokeLinecap="round">
             <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
           </svg>
           <span style={{ fontSize: '1.05rem', fontWeight: '700', letterSpacing: '0.05em' }}>
@@ -135,7 +135,7 @@ const ClockPicker = ({ value, onChange, label }) => {
           </span>
           <span style={{
             fontSize: '0.7rem', fontWeight: '700',
-            background: 'rgba(168,206,58,0.15)', color: 'var(--primary-color)',
+            background: 'rgba(37, 142, 200, 0.1)', color: 'var(--primary-color)',
             borderRadius: '4px', padding: '1px 5px'
           }}>{period}</span>
         </button>
@@ -147,102 +147,148 @@ const ClockPicker = ({ value, onChange, label }) => {
           onClick={() => setOpen(false)}
           style={{
             position: 'fixed', inset: 0, zIndex: 9999,
-            background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)',
+            background: 'rgba(15, 23, 42, 0.3)', backdropFilter: 'blur(8px)',
             display: 'flex', alignItems: 'center', justifyContent: 'center'
           }}
         >
           <div
             onClick={e => e.stopPropagation()}
             style={{
-              background: '#1e1e2e',
+              background: '#ffffff',
               borderRadius: '24px',
-              padding: '28px 24px 20px',
-              boxShadow: '0 24px 64px rgba(0,0,0,0.6)',
-              border: '1px solid rgba(255,255,255,0.08)',
-              width: '300px',
-              display: 'flex', flexDirection: 'column', gap: '20px'
+              padding: '24px',
+              border: '1px solid var(--border-color)',
+              width: '280px',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              alignItems: 'stretch'
             }}
           >
-            {/* Header: time display + AM/PM */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', gap: '2px' }}>
+            {/* Header: Large Readout */}
+            <div style={{
+              display: 'flex',
+              justifyContent: 'center',
+              alignItems: 'baseline',
+              gap: '4px',
+              padding: '12px',
+              background: '#f8fafc',
+              borderRadius: '16px',
+              border: '1px solid rgba(37, 142, 200, 0.08)'
+            }}>
+              <span style={{ fontSize: '2.4rem', fontWeight: '800', color: 'var(--primary-color)', letterSpacing: '0.02em', lineHeight: 1 }}>
+                {String(selHour).padStart(2, '0')}:{String(selMin).padStart(2, '0')}
+              </span>
+              <span style={{ fontSize: '1.2rem', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', marginLeft: '6px' }}>
+                {selPer}
+              </span>
+            </div>
+
+            {/* Mode Switcher Tabs */}
+            <div style={{ display: 'flex', background: '#f1f5f9', borderRadius: '12px', padding: '4px' }}>
+              <button
+                type="button"
+                onClick={() => setMode('hour')}
+                style={{
+                  flex: 1,
+                  padding: '8px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: mode === 'hour' ? 'var(--primary-color)' : 'transparent',
+                  color: mode === 'hour' ? '#ffffff' : 'var(--text-muted)',
+                  fontWeight: '700',
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s'
+                }}
+              >
+                Hour
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('minute')}
+                style={{
+                  flex: 1,
+                  padding: '8px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: mode === 'minute' ? 'var(--primary-color)' : 'transparent',
+                  color: mode === 'minute' ? '#ffffff' : 'var(--text-muted)',
+                  fontWeight: '700',
+                  fontSize: '0.85rem',
+                  cursor: 'pointer',
+                  transition: 'all 0.2s'
+                }}
+              >
+                Minute
+              </button>
+            </div>
+
+            {/* AM/PM Switcher */}
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {['AM', 'PM'].map(p => (
                 <button
-                  type="button" onClick={() => setMode('hour')}
+                  key={p}
+                  type="button"
+                  onClick={() => setSelP(p)}
                   style={{
-                    background: mode === 'hour' ? 'rgba(168,206,58,0.18)' : 'transparent',
-                    border: 'none', borderRadius: '8px',
-                    color: mode === 'hour' ? 'var(--primary-color)' : 'rgba(255,255,255,0.4)',
-                    fontSize: '2.4rem', fontWeight: '800', cursor: 'pointer',
-                    padding: '4px 8px', lineHeight: 1
-                  }}
-                >{String(selHour).padStart(2, '0')}</button>
-                <span style={{ color: 'rgba(255,255,255,0.3)', fontSize: '2rem', fontWeight: '300' }}>:</span>
-                <button
-                  type="button" onClick={() => setMode('minute')}
-                  style={{
-                    background: mode === 'minute' ? 'rgba(168,206,58,0.18)' : 'transparent',
-                    border: 'none', borderRadius: '8px',
-                    color: mode === 'minute' ? 'var(--primary-color)' : 'rgba(255,255,255,0.4)',
-                    fontSize: '2.4rem', fontWeight: '800', cursor: 'pointer',
-                    padding: '4px 8px', lineHeight: 1
-                  }}
-                >{String(selMin).padStart(2, '0')}</button>
-              </div>
-              {/* AM/PM */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {['AM', 'PM'].map(p => (
-                  <button key={p} type="button" onClick={() => setSelP(p)} style={{
-                    padding: '3px 10px', borderRadius: '6px', border: 'none',
-                    cursor: 'pointer', fontSize: '0.75rem', fontWeight: '700',
-                    background: selPer === p ? 'var(--primary-color)' : 'rgba(255,255,255,0.06)',
-                    color: selPer === p ? '#000' : 'rgba(255,255,255,0.4)',
+                    flex: 1,
+                    padding: '8px',
+                    borderRadius: '8px',
+                    border: '1px solid',
+                    borderColor: selPer === p ? 'var(--secondary-color)' : '#e2e8f0',
+                    background: selPer === p ? 'rgba(168, 206, 58, 0.15)' : 'transparent',
+                    color: selPer === p ? '#7ea31a' : 'var(--text-muted)',
+                    fontWeight: '700',
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
                     transition: 'all 0.15s'
-                  }}>{p}</button>
-                ))}
-              </div>
+                  }}
+                >
+                  {p}
+                </button>
+              ))}
             </div>
 
-            {/* Mode label */}
-            <div style={{ textAlign: 'center', fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', marginTop: '-12px' }}>
-              {mode === 'hour' ? 'Select Hour' : 'Select Minute'}
-            </div>
-
-            {/* Analog clock face */}
+            {/* Analog Clock Dial */}
             <div style={{ display: 'flex', justifyContent: 'center' }}>
               <svg
-                width="240" height="240" viewBox="0 0 240 240"
+                width="220" height="220" viewBox="0 0 240 240"
                 onClick={handleClockClick}
                 style={{ cursor: 'crosshair', userSelect: 'none' }}
               >
-                {/* Clock face */}
-                <circle cx={cx} cy={cy} r={R + 18} fill="#13131f" />
-                <circle cx={cx} cy={cy} r={R + 16} fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="1" />
+                {/* Clock face background */}
+                <circle cx={cx} cy={cy} r={R + 18} fill="#f8fafc" />
+                <circle cx={cx} cy={cy} r={R + 16} fill="#ffffff" stroke="#e2e8f0" strokeWidth="1" />
+                <circle cx={cx} cy={cy} r={R * 0.82} fill="none" stroke="#f1f5f9" strokeWidth="1" strokeDasharray="4 4" />
 
                 {/* Hand line */}
                 <line
                   x1={cx} y1={cy} x2={handX} y2={handY}
                   stroke="var(--primary-color)" strokeWidth="2.5" strokeLinecap="round"
-                  style={{ transition: 'all 0.15s' }}
                 />
-                {/* Centre dot */}
-                <circle cx={cx} cy={cy} r="5" fill="var(--primary-color)" />
+                
+                {/* Center dot pin */}
+                <circle cx={cx} cy={cy} r="6" fill="var(--primary-color)" />
+                <circle cx={cx} cy={cy} r="14" fill="none" stroke="var(--primary-color)" strokeWidth="1.2" opacity="0.25" />
 
-                {/* Hour / minute numbers */}
+                {/* Numbers */}
                 {items.map(({ val, deg }) => {
                   const angle = (deg - 90) * (Math.PI / 180);
                   const nx = cx + R * 0.82 * Math.cos(angle);
                   const ny = cy + R * 0.82 * Math.sin(angle);
                   const isActive = mode === 'hour' ? selHour === val : selMin === val;
                   return (
-                    <g key={val}>
-                      <circle cx={nx} cy={ny} r="18"
+                    <g key={val} style={{ cursor: 'pointer' }}>
+                      <circle cx={nx} cy={ny} r="17"
                         fill={isActive ? 'var(--primary-color)' : 'transparent'}
-                        style={{ transition: 'fill 0.12s' }}
+                        style={{ transition: 'fill 0.12s', pointerEvents: 'none' }}
                       />
                       <text
                         x={nx} y={ny}
                         textAnchor="middle" dominantBaseline="central"
-                        fill={isActive ? '#000' : 'rgba(255,255,255,0.75)'}
+                        fill={isActive ? '#ffffff' : '#334155'}
                         fontSize="13" fontWeight={isActive ? '800' : '500'}
                         style={{ transition: 'fill 0.12s', pointerEvents: 'none' }}
                       >
@@ -251,26 +297,45 @@ const ClockPicker = ({ value, onChange, label }) => {
                     </g>
                   );
                 })}
-
-                {/* Hand tip dot */}
-                <circle cx={handX} cy={handY} r="6" fill="var(--primary-color)"
-                  style={{ transition: 'all 0.15s' }}
-                />
               </svg>
             </div>
 
-            {/* OK / Cancel */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '-8px' }}>
-              <button type="button" onClick={() => setOpen(false)} style={{
-                padding: '8px 20px', borderRadius: '8px',
-                background: 'rgba(255,255,255,0.06)', border: 'none',
-                color: 'rgba(255,255,255,0.6)', cursor: 'pointer', fontWeight: '600', fontSize: '0.85rem'
-              }}>Cancel</button>
-              <button type="button" onClick={handleOK} style={{
-                padding: '8px 24px', borderRadius: '8px',
-                background: 'var(--primary-color)', border: 'none',
-                color: '#000', cursor: 'pointer', fontWeight: '700', fontSize: '0.85rem'
-              }}>OK</button>
+            {/* Actions */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  background: '#f1f5f9',
+                  border: 'none',
+                  color: '#475569',
+                  cursor: 'pointer',
+                  fontWeight: '600',
+                  fontSize: '0.8rem',
+                  transition: 'background 0.2s'
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleOK}
+                style={{
+                  padding: '8px 20px',
+                  borderRadius: '8px',
+                  background: 'var(--primary-color)',
+                  border: 'none',
+                  color: '#ffffff',
+                  cursor: 'pointer',
+                  fontWeight: '700',
+                  fontSize: '0.8rem',
+                  transition: 'opacity 0.2s'
+                }}
+              >
+                OK
+              </button>
             </div>
           </div>
         </div>
@@ -351,6 +416,7 @@ const DoctorTimingsManager = () => {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [branches, setBranches] = useState([]);
   const [timings, setTimings] = useState([]);
+  const [activeDays, setActiveDays] = useState({});
 
   // Profile settings state
   const [specialty, setSpecialty] = useState('');
@@ -436,6 +502,7 @@ const DoctorTimingsManager = () => {
         setPhotoPreview(existingPhoto);
         setPhotoFile(null);
         setUploadProgress(0);
+        setActiveDays({});
       } else {
         setTimings([]);
         setSpecialty('');
@@ -447,6 +514,7 @@ const DoctorTimingsManager = () => {
         setPhotoPreview('');
         setPhotoFile(null);
         setUploadProgress(0);
+        setActiveDays({});
       }
     } else {
       setSelectedDoctor(null);
@@ -460,6 +528,7 @@ const DoctorTimingsManager = () => {
       setPhotoPreview('');
       setPhotoFile(null);
       setUploadProgress(0);
+      setActiveDays({});
     }
   }, [selectedDocId, doctors]);
 
@@ -878,136 +947,181 @@ const DoctorTimingsManager = () => {
 
                     <div>
                       <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '12px' }}>
-                        <Calendar size={14} /> Weekly Day-wise Schedule
+                        <Calendar size={14} /> Weekly Day-wise Schedule (Select Day to Configure)
                       </label>
                       
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      {/* Day Selector Tabs */}
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
                         {DAYS_OF_WEEK.map(day => {
                           const dayVal = day.value;
                           const intervals = sched.daySchedule[dayVal] || [];
                           const isOpen = intervals.length > 0;
+                          const currentActiveDay = activeDays[idx] !== undefined ? activeDays[idx] : 1;
+                          const isSelected = currentActiveDay === dayVal;
                           
                           return (
-                            <div key={dayVal} style={{
-                              background: isOpen ? 'rgba(168,206,58,0.02)' : 'rgba(255,255,255,0.01)',
-                              border: '1px solid',
-                              borderColor: isOpen ? 'rgba(168,206,58,0.15)' : 'rgba(255,255,255,0.04)',
-                              borderRadius: '12px',
-                              padding: '12px 16px',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '12px',
-                              transition: 'all 0.2s'
-                            }}>
-                              {/* Day Row Header */}
-                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDayToggle(idx, dayVal)}
-                                    style={{
-                                      padding: '6px 12px',
-                                      borderRadius: '8px',
-                                      border: '1px solid',
-                                      borderColor: isOpen ? 'var(--primary-color)' : 'rgba(255,255,255,0.08)',
-                                      backgroundColor: isOpen ? 'rgba(168, 206, 58, 0.15)' : 'transparent',
-                                      color: isOpen ? 'var(--primary-color)' : 'var(--text-muted)',
-                                      fontWeight: isOpen ? 'bold' : '500',
-                                      cursor: 'pointer',
-                                      fontSize: '0.8rem',
-                                      minWidth: '70px',
-                                      textAlign: 'center',
-                                      transition: 'all 0.2s'
-                                    }}
-                                  >
-                                    {day.label}
-                                  </button>
-                                  <span style={{ fontSize: '0.9rem', fontWeight: '600', color: isOpen ? 'var(--text-main)' : 'var(--text-muted)' }}>
-                                    {isOpen ? 'Available' : 'Unavailable / Closed'}
-                                  </span>
-                                </div>
-
-                                {isOpen && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAddDayInterval(idx, dayVal)}
-                                    style={{
-                                      background: 'none',
-                                      border: 'none',
-                                      color: 'var(--primary-color)',
-                                      fontSize: '0.8rem',
-                                      fontWeight: '600',
-                                      cursor: 'pointer',
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '4px',
-                                      padding: '4px 8px',
-                                      borderRadius: '6px',
-                                      backgroundColor: 'rgba(168, 206, 58, 0.08)'
-                                    }}
-                                  >
-                                    <Plus size={14} /> Add Slot
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Intervals List */}
+                            <button
+                              key={dayVal}
+                              type="button"
+                              onClick={() => setActiveDays(prev => ({ ...prev, [idx]: dayVal }))}
+                              style={{
+                                padding: '8px 16px',
+                                borderRadius: '8px',
+                                border: '1px solid',
+                                borderColor: isSelected ? 'var(--primary-color)' : 'rgba(255,255,255,0.08)',
+                                backgroundColor: isSelected ? 'rgba(168, 206, 58, 0.15)' : 'transparent',
+                                color: isSelected ? 'var(--primary-color)' : 'var(--text-muted)',
+                                fontWeight: isSelected ? 'bold' : '500',
+                                cursor: 'pointer',
+                                fontSize: '0.85rem',
+                                transition: 'all 0.2s',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px'
+                              }}
+                            >
+                              {day.label}
                               {isOpen && (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingLeft: '4px' }}>
-                                  {intervals.map((interval, iIdx) => (
-                                    <div key={iIdx} style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: '12px',
-                                      flexWrap: 'wrap'
-                                    }}>
-                                      <div style={{ flex: 1, minWidth: '120px' }}>
-                                        <ClockPicker
-                                          label="Start Time"
-                                          value={interval[0]}
-                                          onChange={(v) => handleDayIntervalTimeChange(idx, dayVal, iIdx, 0, v)}
-                                        />
-                                      </div>
-                                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', paddingTop: '18px' }}>
-                                        <div style={{ width: '15px', height: '1px', background: 'rgba(255,255,255,0.2)' }} />
-                                        <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>to</span>
-                                        <div style={{ width: '15px', height: '1px', background: 'rgba(255,255,255,0.2)' }} />
-                                      </div>
-                                      <div style={{ flex: 1, minWidth: '120px' }}>
-                                        <ClockPicker
-                                          label="End Time"
-                                          value={interval[1]}
-                                          onChange={(v) => handleDayIntervalTimeChange(idx, dayVal, iIdx, 1, v)}
-                                        />
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoveDayInterval(idx, dayVal, iIdx)}
-                                        style={{
-                                          background: 'none',
-                                          border: 'none',
-                                          color: '#ef4444',
-                                          cursor: 'pointer',
-                                          padding: '8px',
-                                          marginTop: '18px',
-                                          borderRadius: '8px',
-                                          backgroundColor: 'rgba(239, 68, 68, 0.05)',
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          justifyContent: 'center',
-                                          transition: 'all 0.2s'
-                                        }}
-                                      >
-                                        <Trash2 size={14} />
-                                      </button>
-                                    </div>
-                                  ))}
-                                </div>
+                                <span style={{
+                                  display: 'inline-block',
+                                  width: '6px',
+                                  height: '6px',
+                                  borderRadius: '50%',
+                                  backgroundColor: 'var(--primary-color)'
+                                }} />
                               )}
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
+
+                      {/* Config Area for Selected Day Only */}
+                      {(() => {
+                        const currentActiveDay = activeDays[idx] !== undefined ? activeDays[idx] : 1;
+                        const activeDayObj = DAYS_OF_WEEK.find(d => d.value === currentActiveDay);
+                        const intervals = sched.daySchedule[currentActiveDay] || [];
+                        const isOpen = intervals.length > 0;
+                        
+                        return (
+                          <div style={{
+                            background: isOpen ? 'rgba(168,206,58,0.02)' : 'rgba(255,255,255,0.01)',
+                            border: '1px solid',
+                            borderColor: isOpen ? 'rgba(168,206,58,0.15)' : 'rgba(255,255,255,0.04)',
+                            borderRadius: '12px',
+                            padding: '16px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '12px',
+                            transition: 'all 0.2s'
+                          }}>
+                            {/* Day Header */}
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDayToggle(idx, currentActiveDay)}
+                                  style={{
+                                    padding: '6px 12px',
+                                    borderRadius: '8px',
+                                    border: '1px solid',
+                                    borderColor: isOpen ? 'var(--primary-color)' : 'rgba(255,255,255,0.08)',
+                                    backgroundColor: isOpen ? 'rgba(168, 206, 58, 0.15)' : 'transparent',
+                                    color: isOpen ? 'var(--primary-color)' : 'var(--text-muted)',
+                                    fontWeight: isOpen ? 'bold' : '500',
+                                    cursor: 'pointer',
+                                    fontSize: '0.8rem',
+                                    minWidth: '70px',
+                                    textAlign: 'center',
+                                    transition: 'all 0.2s'
+                                  }}
+                                >
+                                  {activeDayObj ? activeDayObj.label : ''}
+                                </button>
+                                <span style={{ fontSize: '0.9rem', fontWeight: '600', color: isOpen ? 'var(--text-main)' : 'var(--text-muted)' }}>
+                                  {isOpen ? 'Available' : 'Unavailable / Closed'}
+                                </span>
+                              </div>
+
+                              {isOpen && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleAddDayInterval(idx, currentActiveDay)}
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    color: 'var(--primary-color)',
+                                    fontSize: '0.8rem',
+                                    fontWeight: '600',
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    padding: '4px 8px',
+                                    borderRadius: '6px',
+                                    backgroundColor: 'rgba(168, 206, 58, 0.08)'
+                                  }}
+                                >
+                                  <Plus size={14} /> Add Slot
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Intervals List */}
+                            {isOpen && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingLeft: '4px' }}>
+                                {intervals.map((interval, iIdx) => (
+                                  <div key={iIdx} style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '12px',
+                                    flexWrap: 'wrap'
+                                  }}>
+                                    <div style={{ flex: 1, minWidth: '120px' }}>
+                                      <ClockPicker
+                                        label="Start Time"
+                                        value={interval[0]}
+                                        onChange={(v) => handleDayIntervalTimeChange(idx, currentActiveDay, iIdx, 0, v)}
+                                      />
+                                    </div>
+                                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px', paddingTop: '18px' }}>
+                                      <div style={{ width: '15px', height: '1px', background: 'rgba(255,255,255,0.2)' }} />
+                                      <span style={{ fontSize: '0.65rem', color: 'var(--text-muted)' }}>to</span>
+                                      <div style={{ width: '15px', height: '1px', background: 'rgba(255,255,255,0.2)' }} />
+                                    </div>
+                                    <div style={{ flex: 1, minWidth: '120px' }}>
+                                      <ClockPicker
+                                        label="End Time"
+                                        value={interval[1]}
+                                        onChange={(v) => handleDayIntervalTimeChange(idx, currentActiveDay, iIdx, 1, v)}
+                                      />
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveDayInterval(idx, currentActiveDay, iIdx)}
+                                      style={{
+                                        background: 'none',
+                                        border: 'none',
+                                        color: '#ef4444',
+                                        cursor: 'pointer',
+                                        padding: '8px',
+                                        marginTop: '18px',
+                                        borderRadius: '8px',
+                                        backgroundColor: 'rgba(239, 68, 68, 0.05)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        transition: 'all 0.2s'
+                                      }}
+                                    >
+                                      <Trash2 size={14} />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>

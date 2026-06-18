@@ -295,7 +295,7 @@ const HRTargetTab = () => {
             const pharmacy = pharmacyData[branch.id] || pharmacyData[branch.name] || 0;
             const totalRevenue = consultationRevenue + pharmacy;
             const target = targetData?.target || 0;
-            const reached = targetData?.reached || 0;
+            const reached = totalRevenue;
             const pct = calcPct(reached, target);
 
             return (

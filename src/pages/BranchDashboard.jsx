@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { auth, db, storage } from '../firebase';
 import { signOut } from 'firebase/auth';
-import { collection, query, where, getDocs, addDoc, doc, updateDoc, orderBy, limit } from 'firebase/firestore';
+import { collection, query, where, getDocs, addDoc, doc, updateDoc, orderBy, limit, serverTimestamp } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { LogOut, Users, Plus, Upload, X, FileImage, Camera, Eye, EyeOff, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Activity, Clock, FileText, Briefcase, ExternalLink, ChevronLeft, ChevronRight, Coins } from 'lucide-react';
 import { initializeApp } from 'firebase/app';
@@ -64,7 +64,7 @@ const BranchDashboard = () => {
   const [editPatient, setEditPatient] = useState(null);
   const [patientEditData, setPatientEditData] = useState(null);
   const [isUpdatingPatient, setIsUpdatingPatient] = useState(false);
-  const [imageViewer, setImageViewer] = useState({ open: false, url: '', zoom: 1, rotate: 0 });
+  const [imageViewer, setImageViewer] = useState({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 });
 
   const fetchPatients = async () => {
     const targetBranchId = userData?.role === 'hr' ? userData?.branchId : user?.uid;
@@ -480,6 +480,19 @@ const BranchDashboard = () => {
       fetchMedicineForms();
     }
   }, [user, userData]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (!imageViewer.open || !imageViewer.urls || imageViewer.urls.length <= 1) return;
+      if (e.key === 'ArrowRight') {
+        setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex + 1) % prev.urls.length, zoom: 1, rotate: 0 }));
+      } else if (e.key === 'ArrowLeft') {
+        setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex - 1 + prev.urls.length) % prev.urls.length, zoom: 1, rotate: 0 }));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [imageViewer.open, imageViewer.urls]);
 
   const handleLogout = () => {
     signOut(auth);
@@ -1244,7 +1257,7 @@ const BranchDashboard = () => {
                     type="button"
                     className="btn-secondary"
                     style={{ padding: 0, border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', width: '140px', height: '140px' }}
-                    onClick={() => setImageViewer({ open: true, url, zoom: 1, rotate: 0 })}
+                    onClick={() => setImageViewer({ open: true, urls: viewPatient.prescriptionUrls || [], currentIndex: idx, zoom: 1, rotate: 0 })}
                   >
                     <img src={url} alt={`Prescription ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                   </button>
@@ -1381,7 +1394,7 @@ const BranchDashboard = () => {
                       key={idx}
                       className="btn-secondary"
                       style={{ padding: 0, border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden', width: '140px', height: '140px' }}
-                      onClick={() => setImageViewer({ open: true, url, zoom: 1, rotate: 0 })}
+                      onClick={() => setImageViewer({ open: true, urls: editPatient.prescriptionUrls || [], currentIndex: idx, zoom: 1, rotate: 0 })}
                     >
                       <img src={url} alt={`Prescription ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </button>
@@ -1401,18 +1414,79 @@ const BranchDashboard = () => {
       )}
 
       {imageViewer.open && (
-        <div className="modal-overlay" onClick={() => setImageViewer({ open: false, url: '', zoom: 1, rotate: 0 })}>
+        <div className="modal-overlay" onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
           <div className="glass-panel modal-content" style={{ maxWidth: '900px', width: '90%', padding: '20px' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex-between" style={{ marginBottom: '16px' }}>
-              <h3 style={{ margin: 0 }}>Prescription Viewer</h3>
-              <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setImageViewer({ open: false, url: '', zoom: 1, rotate: 0 })}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <h3 style={{ margin: 0 }}>Prescription Viewer</h3>
+                {imageViewer.urls.length > 0 && (
+                  <span className="badge badge-primary" style={{ padding: '4px 10px', fontSize: '12.5px', fontWeight: 'bold' }}>
+                    {imageViewer.currentIndex + 1} of {imageViewer.urls.length}
+                  </span>
+                )}
+              </div>
+              <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
                 <X size={20} />
               </button>
             </div>
             <div style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
               <div style={{ position: 'relative', width: '100%', maxHeight: '70vh', background: 'rgba(0,0,0,0.05)', borderRadius: '20px', overflow: 'hidden', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                {imageViewer.urls.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex - 1 + prev.urls.length) % prev.urls.length, zoom: 1, rotate: 0 }))}
+                      style={{
+                        position: 'absolute',
+                        left: '16px',
+                        background: 'rgba(255, 255, 255, 0.85)',
+                        border: 'none',
+                        borderRadius: '50%',
+                        width: '44px',
+                        height: '44px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                        zIndex: 10,
+                        color: 'var(--text-main)',
+                        transition: 'background-color 0.2s'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
+                    >
+                      <ChevronLeft size={24} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex + 1) % prev.urls.length, zoom: 1, rotate: 0 }))}
+                      style={{
+                        position: 'absolute',
+                        right: '16px',
+                        background: 'rgba(255, 255, 255, 0.85)',
+                        border: 'none',
+                        borderRadius: '50%',
+                        width: '44px',
+                        height: '44px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                        zIndex: 10,
+                        color: 'var(--text-main)',
+                        transition: 'background-color 0.2s'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
+                    >
+                      <ChevronRight size={24} />
+                    </button>
+                  </>
+                )}
                 <img
-                  src={imageViewer.url}
+                  src={imageViewer.urls[imageViewer.currentIndex]}
                   alt="Prescription"
                   style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', transform: `scale(${imageViewer.zoom}) rotate(${imageViewer.rotate}deg)`, transition: 'transform 0.2s ease', transformOrigin: 'center center' }}
                 />

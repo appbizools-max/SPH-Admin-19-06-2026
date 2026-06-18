@@ -11,7 +11,7 @@ import {
   LogOut, Users, Briefcase, Calendar, Clock, Target,
   ChevronLeft, ChevronRight, UserCheck, IndianRupee,
   BarChart3, UserPlus, TrendingUp, CheckCircle, XCircle,
-  LayoutDashboard, AlertCircle
+  LayoutDashboard, AlertCircle, Image as ImageIcon, FileText
 } from 'lucide-react';
 import logo from '../../assets/SPH ADMIN.png';
 
@@ -22,6 +22,9 @@ import HRTargetTab from './HRTargetTab';
 import DoctorTimingsManager from './DoctorTimingsManager';
 import CheckoutUnlocks from './CheckoutUnlocks';
 import AmountChangeRequests from './AmountChangeRequests';
+import GlobalAppointmentsSummary from '../../components/GlobalAppointmentsSummary';
+import HREmployeeReports from './HREmployeeReports';
+import HRClinicCleaningView from './HRClinicCleaningView';
 
 // ── helpers ────────────────────────────────────────────────────────
 const getTodayISO = () => {
@@ -60,6 +63,13 @@ const HRDashboard = () => {
   const [pendingAmountRequests, setPendingAmountRequests] = useState([]);
   const [allPatients, setAllPatients] = useState([]);
   const [dashLoading, setDashLoading] = useState(true);
+  const [todayAppts, setTodayAppts] = useState([]);
+  const [allMonthAppts, setAllMonthAppts] = useState([]);
+  const [calViewDate, setCalViewDate] = useState(new Date());
+  const [selectedCalDate, setSelectedCalDate] = useState(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  });
 
   function toggleSidebar() {
     const v = !isCollapsed;
@@ -143,13 +153,75 @@ const HRDashboard = () => {
     });
   }, []);
 
-  // ── Real-time patients ─────────────────────────────────────────
+  // ── Unified Data Fetching for Dashboard, Calendar, and Today's Appts ────────────────
   useEffect(() => {
-    return onSnapshot(query(collection(db, 'patients')), snap => {
-      const list = []; snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-      setAllPatients(list);
+    let pats = [];
+    let appts = [];
+
+    const normD = (raw) => {
+      if (!raw) return '';
+      if (raw?.toDate) raw = raw.toDate().toISOString();
+      if (raw?.seconds) raw = new Date(raw.seconds * 1000).toISOString();
+      if (typeof raw !== 'string') return '';
+      if (raw.includes('T')) raw = raw.split('T')[0];
+      if (raw.includes('/')) { const p = raw.split('/'); if (p.length === 3 && p[2].length === 4) return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`; }
+      if (raw.includes('-')) { const p = raw.split('-'); if (p.length === 3 && p[0].length === 4) return raw; if (p.length === 3) return `${p[2]}-${p[1].padStart(2,'0')}-${p[0].padStart(2,'0')}`; }
+      return '';
+    };
+
+    const processData = () => {
+      // 1. All Patients (for revenue and stats)
+      setAllPatients(pats);
       setDashLoading(false);
+
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      const todayISO = `${yyyy}-${mm}-${dd}`;
+
+      // 2. Today's Appointments
+      const todayResult = [];
+      pats.filter(p => normD(p.appointmentDate || p.date || p.createdAt) === todayISO)
+        .forEach(p => todayResult.push({
+          id: p.id, name: p.fullName || 'Unknown', branch: p.branchName || '–',
+          doctor: p.doctor || '–', status: p.status || 'waiting',
+          amount: Number(p.paymentAmount || p.amount || 0),
+          paid: p.paymentStatus === 'paid', source: 'walk-in',
+          time: p.appointmentTime || p.createdAt || ''
+        }));
+      appts.filter(a => normD(a.dateString || a.appointmentDate || a.date || a.createdAt) === todayISO)
+        .forEach(a => todayResult.push({
+          id: a.id, name: a.patientName || 'Unknown', branch: a.branchName || '–',
+          doctor: a.doctorName || '–', status: a.status || 'booked',
+          amount: Number(a.paymentAmount || a.amount || a.fee || 0),
+          paid: a.paymentStatus === 'paid', source: 'online',
+          time: a.timeSlot || a.createdAt || ''
+        }));
+      todayResult.sort((a, b) => String(a.time).localeCompare(String(b.time)));
+      setTodayAppts(todayResult);
+
+      // 3. All Month Appointments (for Calendar)
+      const allMonth = [];
+      pats.forEach(p => allMonth.push({ date: normD(p.appointmentDate || p.date || p.createdAt), status: p.status || 'waiting', amount: Number(p.paymentAmount || 0), paid: p.paymentStatus === 'paid', name: p.fullName || 'Unknown', branch: p.branchName || '–', doctor: p.doctor || '–', source: 'walk-in', id: p.id }));
+      appts.forEach(a => allMonth.push({ date: normD(a.dateString || a.appointmentDate || a.date || a.createdAt), status: a.status || 'booked', amount: Number(a.paymentAmount || a.amount || a.fee || 0), paid: a.paymentStatus === 'paid', name: a.patientName || 'Unknown', branch: a.branchName || '–', doctor: a.doctorName || '–', source: 'online', id: a.id }));
+      setAllMonthAppts(allMonth.filter(a => a.date));
+    };
+
+    const unsubPats = onSnapshot(query(collection(db, 'patients')), snap => {
+      pats = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      processData();
     }, () => setDashLoading(false));
+
+    const unsubAppts = onSnapshot(query(collection(db, 'appointments')), snap => {
+      appts = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      processData();
+    }, () => {});
+
+    return () => {
+      unsubPats();
+      unsubAppts();
+    };
   }, []);
 
   // ── Today's Revenue ────────────────────────────────────────────
@@ -216,6 +288,8 @@ const HRDashboard = () => {
     { id: 'targets', icon: Target, label: 'Set Target' },
     { id: 'staff', icon: UserPlus, label: 'Add Staff' },
     { id: 'timings', icon: Clock, label: 'Doctor Timings' },
+    { id: 'reports', icon: FileText, label: 'Employee Reports' },
+    { id: 'cleaning', icon: ImageIcon, label: 'Cleaning Photos' },
   ];
 
   return (
@@ -320,6 +394,7 @@ const HRDashboard = () => {
 
       {/* ── Main Content ─────────────────────────────────────── */}
       <main className="main-content">
+        <GlobalAppointmentsSummary />
 
         {/* ════════════════ DASHBOARD TAB ════════════════ */}
         {activeTab === 'dashboard' && (
@@ -490,6 +565,140 @@ const HRDashboard = () => {
                 </table>
               </div>
             )}
+
+            {/* ── Appointment Calendar + List ───────────────── */}
+            {(() => {
+              // Build calendar data
+              const yr = calViewDate.getFullYear();
+              const mo = calViewDate.getMonth();
+              const firstDay = new Date(yr, mo, 1).getDay();
+              const daysInMonth = new Date(yr, mo + 1, 0).getDate();
+              const monthStr = `${yr}-${String(mo+1).padStart(2,'0')}`;
+              const todayFull = new Date();
+              const todayISO = `${todayFull.getFullYear()}-${String(todayFull.getMonth()+1).padStart(2,'0')}-${String(todayFull.getDate()).padStart(2,'0')}`;
+
+              // Group appointments by date for this month
+              const dayMap = {};
+              allMonthAppts.filter(a => a.date && a.date.startsWith(monthStr)).forEach(a => {
+                if (!dayMap[a.date]) dayMap[a.date] = { total:0, completed:0, pending:0, cancelled:0, amount:0 };
+                const s = (a.status||'').toLowerCase();
+                if (s==='cancelled') { dayMap[a.date].cancelled++; return; }
+                dayMap[a.date].total++;
+                if (s==='done'||s==='completed') { dayMap[a.date].completed++; dayMap[a.date].amount += a.amount||0; }
+                else dayMap[a.date].pending++;
+              });
+
+              const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+              const cells = [];
+              for (let i=0; i<firstDay; i++) cells.push(null);
+              for (let d=1; d<=daysInMonth; d++) cells.push(d);
+
+              const selectedAppts = allMonthAppts.filter(a => a.date === selectedCalDate && (a.status||'').toLowerCase() !== 'cancelled');
+              const selTotal = selectedAppts.length;
+              const selCompleted = selectedAppts.filter(a => a.status==='done'||a.status==='completed').length;
+              const selPending = selectedAppts.filter(a => a.status!=='done'&&a.status!=='completed').length;
+              const selAmount = selectedAppts.filter(a => a.paid).reduce((s,a) => s+a.amount, 0);
+
+              return (
+                <div style={{ marginBottom: '24px' }}>
+                  {/* Calendar Header */}
+                  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'12px' }}>
+                    <h3 style={{ margin:0, display:'flex', alignItems:'center', gap:'8px' }}>
+                      <Calendar size={18} color="#3b82f6" />
+                      Appointment Calendar
+                    </h3>
+                    <div style={{ display:'flex', alignItems:'center', gap:'8px' }}>
+                      <button onClick={()=>setCalViewDate(new Date(yr,mo-1,1))} style={{ border:'none', background:'#f1f5f9', borderRadius:'6px', width:'28px', height:'28px', cursor:'pointer', fontSize:'14px' }}>‹</button>
+                      <span style={{ fontSize:'13px', fontWeight:'700', color:'var(--text-main)', minWidth:'100px', textAlign:'center' }}>
+                        {calViewDate.toLocaleDateString('en-IN',{month:'long',year:'numeric'})}
+                      </span>
+                      <button onClick={()=>setCalViewDate(new Date(yr,mo+1,1))} style={{ border:'none', background:'#f1f5f9', borderRadius:'6px', width:'28px', height:'28px', cursor:'pointer', fontSize:'14px' }}>›</button>
+                    </div>
+                  </div>
+
+                  {/* Calendar Grid */}
+                  <div className="glass-panel" style={{ padding:'16px', boxShadow:'none', marginBottom:'16px' }}>
+                    <div style={{ display:'grid', gridTemplateColumns:'repeat(7,1fr)', gap:'4px', marginBottom:'8px' }}>
+                      {days.map(d => <div key={d} style={{ textAlign:'center', fontSize:'11px', fontWeight:'700', color:'#94a3b8', padding:'4px 0' }}>{d}</div>)}
+                    </div>
+                    <div style={{ display:'grid', gridTemplateColumns:'repeat(7,1fr)', gap:'4px' }}>
+                      {cells.map((day, idx) => {
+                        if (!day) return <div key={`e${idx}`} />;
+                        const dateKey = `${yr}-${String(mo+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
+                        const info = dayMap[dateKey];
+                        const isToday = dateKey === todayISO;
+                        const isSelected = dateKey === selectedCalDate;
+                        const hasDot = info && info.total > 0;
+                        return (
+                          <div
+                            key={dateKey}
+                            onClick={() => setSelectedCalDate(dateKey)}
+                            style={{
+                              borderRadius:'8px', padding:'6px 2px', textAlign:'center', cursor:'pointer',
+                              background: isSelected ? '#3b82f6' : isToday ? '#eff6ff' : info?.total ? '#f0fdf4' : 'transparent',
+                              border: isSelected ? '2px solid #3b82f6' : isToday ? '2px solid #93c5fd' : '2px solid transparent',
+                              transition: 'all 0.15s',
+                              minHeight: '52px', display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:'2px'
+                            }}
+                          >
+                            <span style={{ fontSize:'13px', fontWeight: isToday||isSelected?'800':'500', color: isSelected?'#fff': isToday?'#3b82f6':'#1e293b' }}>{day}</span>
+                            {info && info.total > 0 && (
+                              <>
+                                <span style={{ fontSize:'10px', fontWeight:'700', color: isSelected?'#dbeafe':'#16a34a' }}>{info.total} appt</span>
+                                {info.completed > 0 && <span style={{ fontSize:'9px', color: isSelected?'#bbf7d0':'#22c55e' }}>✓{info.completed}</span>}
+                                {info.pending > 0 && <span style={{ fontSize:'9px', color: isSelected?'#fde68a':'#f59e0b' }}>⏳{info.pending}</span>}
+                              </>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Selected Date Summary */}
+                  <div style={{ display:'flex', alignItems:'center', gap:'16px', marginBottom:'12px', flexWrap:'wrap' }}>
+                    <h3 style={{ margin:0, fontSize:'15px', fontWeight:'700', color:'var(--text-main)' }}>
+                      {new Date(selectedCalDate+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}
+                    </h3>
+                    <div style={{ display:'flex', gap:'12px', flexWrap:'wrap' }}>
+                      <span style={{ fontSize:'12px', fontWeight:'700', color:'#3b82f6', background:'#eff6ff', padding:'3px 10px', borderRadius:'8px' }}>{selTotal} Total</span>
+                      <span style={{ fontSize:'12px', fontWeight:'700', color:'#10b981', background:'#ecfdf5', padding:'3px 10px', borderRadius:'8px' }}>✓ {selCompleted} Done</span>
+                      <span style={{ fontSize:'12px', fontWeight:'700', color:'#f59e0b', background:'#fef3c7', padding:'3px 10px', borderRadius:'8px' }}>⏳ {selPending} Pending</span>
+                      {selAmount>0 && <span style={{ fontSize:'12px', fontWeight:'700', color:'#8b5cf6', background:'#faf5ff', padding:'3px 10px', borderRadius:'8px' }}>₹{selAmount.toLocaleString('en-IN')}</span>}
+                    </div>
+                  </div>
+
+                  {/* Appointments Table for Selected Date */}
+                  {selectedAppts.length === 0 ? (
+                    <div className="glass-panel" style={{ padding:'20px', textAlign:'center', color:'var(--text-muted)', boxShadow:'none' }}>
+                      No appointments on this date.
+                    </div>
+                  ) : (
+                    <div className="table-container glass-panel" style={{ boxShadow:'none', maxHeight:'320px', overflowY:'auto' }}>
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Patient</th><th>Branch</th><th>Doctor</th><th>Source</th><th>Status</th><th style={{textAlign:'right'}}>Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedAppts.map(a => (
+                            <tr key={a.id}>
+                              <td style={{fontWeight:600}}>{a.name}</td>
+                              <td style={{fontSize:'12px',color:'var(--text-muted)'}}>{a.branch}</td>
+                              <td style={{fontSize:'12px'}}>{a.doctor}</td>
+                              <td><span style={{fontSize:'11px',fontWeight:700,padding:'2px 8px',borderRadius:'8px',background:a.source==='online'?'#eff6ff':'#f0fdf4',color:a.source==='online'?'#3b82f6':'#16a34a'}}>{a.source==='online'?'Online':'Walk-in'}</span></td>
+                              <td><span style={{fontSize:'11px',fontWeight:700,padding:'2px 8px',borderRadius:'8px',background:(a.status==='done'||a.status==='completed')?'#dcfce7':a.status==='cancelled'?'#fee2e2':'#fef9c3',color:(a.status==='done'||a.status==='completed')?'#15803d':a.status==='cancelled'?'#dc2626':'#854d0e'}}>{a.status}</span></td>
+                              <td style={{textAlign:'right',fontWeight:700,color:a.paid?'#10b981':'#94a3b8'}}>{a.amount>0?`₹${a.amount.toLocaleString('en-IN')}`:'–'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 
@@ -540,6 +749,9 @@ const HRDashboard = () => {
           </div>
         )}
 
+        {/* ════════════════ EMPLOYEE REPORTS TAB ════════════════ */}
+        {activeTab === 'reports' && <HREmployeeReports />}
+
         {/* ════════════════ SET TARGET TAB ════════════════ */}
         {activeTab === 'targets' && <HRTargetTab />}
 
@@ -548,6 +760,9 @@ const HRDashboard = () => {
 
         {/* ════════════════ DOCTOR TIMINGS TAB ════════════════ */}
         {activeTab === 'timings' && <DoctorTimingsManager />}
+
+        {/* ════════════════ CLINIC CLEANING PHOTOS TAB ════════════════ */}
+        {activeTab === 'cleaning' && <HRClinicCleaningView />}
 
       </main>
     </div>

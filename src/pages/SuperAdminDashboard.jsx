@@ -10,6 +10,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth as getSecondaryAuth, createUserWithEmailAndPassword } from 'firebase/auth';
 import logo from '../assets/SPH ADMIN.png';
 import DoctorTimingsManager from './hr/DoctorTimingsManager';
+import GlobalAppointmentsSummary from '../components/GlobalAppointmentsSummary';
 // Date helpers for robust matching
 const parseHTMLDateToGBStr = (dateStr) => {
   if (!dateStr) return '';
@@ -117,7 +118,7 @@ const SuperAdminDashboard = () => {
 
   // Patient Detail State
   const [selectedPatient, setSelectedPatient] = useState(null);
-  const [imageViewer, setImageViewer] = useState({ open: false, url: '', zoom: 1, rotate: 0 });
+  const [imageViewer, setImageViewer] = useState({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 });
 
   // Staff State
   const [showAddStaff, setShowAddStaff] = useState(false);
@@ -549,6 +550,19 @@ const SuperAdminDashboard = () => {
       fetchMedicineTransactions();
     }
   }, [activeTab, debouncedPatientsSearch]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (!imageViewer.open || !imageViewer.urls || imageViewer.urls.length <= 1) return;
+      if (e.key === 'ArrowRight') {
+        setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex + 1) % prev.urls.length, zoom: 1, rotate: 0 }));
+      } else if (e.key === 'ArrowLeft') {
+        setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex - 1 + prev.urls.length) % prev.urls.length, zoom: 1, rotate: 0 }));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [imageViewer.open, imageViewer.urls]);
 
   const handleLogout = () => {
     signOut(auth);
@@ -1213,13 +1227,11 @@ const SuperAdminDashboard = () => {
     const patientObj = patients.find(p => p.phone === member.patientMobile || p.id === member.patientId);
     return patientObj?.branchName || 'Unknown';
   };
-
-  const handlePackageExportToCSV = () => {
+    const handlePackageExportToCSV = () => {
     const displayMembers = packageMembers.filter(member => {
       const matchesSearch = !packagesSearch.trim() ||
         (member.patientName && member.patientName.toLowerCase().includes(packagesSearch.toLowerCase())) ||
-        (member.patientMobile && member.patientMobile.includes(packagesSearch.trim())) ||
-        (member.packageName && member.packageName.toLowerCase().includes(packagesSearch.toLowerCase()));
+        (member.patientMobile && member.patientMobile.includes(packagesSearch.trim()));
 
       const branchObj = branches.find(b => b.id === packagesBranchId);
       const memberBranchName = getMemberBranchName(member);
@@ -1240,13 +1252,12 @@ const SuperAdminDashboard = () => {
       return;
     }
 
-    const headers = ["S.N.O", "Patient Name", "Mobile", "Package Name", "Start Date", "End Date", "Total Cost", "Paid Amount", "Balance Amount", "Registered Branch", "Status"];
+    const headers = ["S.N.O", "Patient Name", "Mobile", "Start Date", "End Date", "Total Cost", "Paid Amount", "Balance Amount", "Registered Branch", "Status"];
 
     const rows = displayMembers.map((member, index) => {
       const sno = index + 1;
       const name = member.patientName || "N/A";
       const mobile = member.patientMobile || "N/A";
-      const pkgName = member.packageName || "N/A";
       const startDate = member.startDate || "N/A";
       const endDate = member.endDate || "N/A";
       const total = member.totalAmount || 0;
@@ -1259,7 +1270,6 @@ const SuperAdminDashboard = () => {
         sno,
         `"${name.replace(/"/g, '""')}"`,
         `"${mobile.replace(/"/g, '""')}"`,
-        `"${pkgName.replace(/"/g, '""')}"`,
         `"${startDate}"`,
         `"${endDate}"`,
         total,
@@ -1282,6 +1292,8 @@ const SuperAdminDashboard = () => {
     link.click();
     document.body.removeChild(link);
   };
+
+
 
   const handleExportCurrentPage = () => {
     if (currentPatients.length === 0) {
@@ -1511,6 +1523,8 @@ const SuperAdminDashboard = () => {
       </aside>
 
       <main className="main-content">
+        <GlobalAppointmentsSummary />
+        
         {activeTab === 'branches' && (
           <div className="fade-in">
             <div className="flex-between" style={{ marginBottom: '32px' }}>
@@ -1868,7 +1882,7 @@ const SuperAdminDashboard = () => {
                 <label className="form-label" style={{ fontSize: '0.75rem' }}>Search Patient</label>
                 <input
                   type="text"
-                  placeholder="Name, phone or package..."
+                  placeholder="Name or phone..."
                   className="glass-input"
                   value={packagesSearch}
                   onChange={(e) => setPackagesSearch(e.target.value)}
@@ -1914,8 +1928,8 @@ const SuperAdminDashboard = () => {
                     <th>S.N.O</th>
                     <th>Patient Name</th>
                     <th>Mobile</th>
-                    <th>Package Name</th>
-                    <th>Duration</th>
+                    <th>Start Date</th>
+                    <th>End Date</th>
                     <th>Total Cost</th>
                     <th>Amount Paid</th>
                     <th>Balance</th>
@@ -1927,8 +1941,7 @@ const SuperAdminDashboard = () => {
                   {packageMembers.filter(member => {
                     const matchesSearch = !packagesSearch.trim() ||
                       (member.patientName && member.patientName.toLowerCase().includes(packagesSearch.toLowerCase())) ||
-                      (member.patientMobile && member.patientMobile.includes(packagesSearch.trim())) ||
-                      (member.packageName && member.packageName.toLowerCase().includes(packagesSearch.toLowerCase()));
+                      (member.patientMobile && member.patientMobile.includes(packagesSearch.trim()));
 
                     const branchObj = branches.find(b => b.id === packagesBranchId);
                     const memberBranchName = getMemberBranchName(member);
@@ -1951,8 +1964,7 @@ const SuperAdminDashboard = () => {
                       .filter(member => {
                         const matchesSearch = !packagesSearch.trim() ||
                           (member.patientName && member.patientName.toLowerCase().includes(packagesSearch.toLowerCase())) ||
-                          (member.patientMobile && member.patientMobile.includes(packagesSearch.trim())) ||
-                          (member.packageName && member.packageName.toLowerCase().includes(packagesSearch.toLowerCase()));
+                          (member.patientMobile && member.patientMobile.includes(packagesSearch.trim()));
 
                         const branchObj = branches.find(b => b.id === packagesBranchId);
                         const memberBranchName = getMemberBranchName(member);
@@ -1975,10 +1987,8 @@ const SuperAdminDashboard = () => {
                             <td data-label="S.N.O">{index + 1}</td>
                             <td data-label="Patient Name" style={{ fontWeight: 500 }}>{member.patientName}</td>
                             <td data-label="Mobile">{member.patientMobile}</td>
-                            <td data-label="Package Name" style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{member.packageName}</td>
-                            <td data-label="Duration">
-                              <span style={{ fontSize: '0.8rem' }}>{member.startDate} to {member.endDate}</span>
-                            </td>
+                            <td data-label="Start Date">{member.startDate}</td>
+                            <td data-label="End Date">{member.endDate}</td>
                             <td data-label="Total Cost">₹{member.totalAmount}</td>
                             <td data-label="Amount Paid" style={{ color: 'var(--success)', fontWeight: '600' }}>₹{member.paidAmount}</td>
                             <td data-label="Balance" style={{ color: balance > 0 ? 'var(--danger)' : 'var(--success)', fontWeight: '600' }}>
@@ -3757,7 +3767,7 @@ const SuperAdminDashboard = () => {
                           type="button"
                           className="btn-secondary"
                           style={{ padding: 0, borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-color)', height: '150px', width: '100%' }}
-                          onClick={() => setImageViewer({ open: true, url, zoom: 1, rotate: 0 })}
+                          onClick={() => setImageViewer({ open: true, urls: selectedPatient.prescriptionUrls || [], currentIndex: idx, zoom: 1, rotate: 0 })}
                         >
                           <img
                             src={url}
@@ -3780,20 +3790,87 @@ const SuperAdminDashboard = () => {
       )}
 
       {imageViewer.open && (
-        <div className="modal-overlay" onClick={() => setImageViewer({ open: false, url: '', zoom: 1, rotate: 0 })}>
+        <div className="modal-overlay" onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
           <div className="glass-panel modal-content" style={{ maxWidth: '900px', width: '90%', padding: '20px' }} onClick={(e) => e.stopPropagation()}>
             <div className="flex-between" style={{ marginBottom: '16px' }}>
-              <h3 style={{ margin: 0 }}>Prescription Viewer</h3>
-              <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setImageViewer({ open: false, url: '', zoom: 1, rotate: 0 })}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <h3 style={{ margin: 0 }}>Prescription Viewer</h3>
+                {imageViewer.urls.length > 0 && (
+                  <span className="badge badge-primary" style={{ padding: '4px 10px', fontSize: '12.5px', fontWeight: 'bold' }}>
+                    {imageViewer.currentIndex + 1} of {imageViewer.urls.length}
+                  </span>
+                )}
+              </div>
+              <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
                 <X size={20} />
               </button>
             </div>
-            <div style={{ display: 'flex', gap: '12px', flexDirection: 'column', alignItems: 'center' }}>
-              <img
-                src={imageViewer.url}
-                alt="Prescription"
-                style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', transform: `scale(${imageViewer.zoom}) rotate(${imageViewer.rotate}deg)`, transition: 'transform 0.2s ease' }}
-              />
+            <div style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+              <div style={{ position: 'relative', width: '100%', maxHeight: '70vh', background: 'rgba(0,0,0,0.05)', borderRadius: '20px', overflow: 'hidden', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+                {imageViewer.urls.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex - 1 + prev.urls.length) % prev.urls.length, zoom: 1, rotate: 0 }))}
+                      style={{
+                        position: 'absolute',
+                        left: '16px',
+                        background: 'rgba(255, 255, 255, 0.85)',
+                        border: 'none',
+                        borderRadius: '50%',
+                        width: '44px',
+                        height: '44px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                        zIndex: 10,
+                        color: 'var(--text-main)',
+                        transition: 'background-color 0.2s'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
+                    >
+                      <ChevronLeft size={24} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex + 1) % prev.urls.length, zoom: 1, rotate: 0 }))}
+                      style={{
+                        position: 'absolute',
+                        right: '16px',
+                        background: 'rgba(255, 255, 255, 0.85)',
+                        border: 'none',
+                        borderRadius: '50%',
+                        width: '44px',
+                        height: '44px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        cursor: 'pointer',
+                        boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                        zIndex: 10,
+                        color: 'var(--text-main)',
+                        transition: 'background-color 0.2s'
+                      }}
+                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
+                    >
+                      <ChevronRight size={24} />
+                    </button>
+                  </>
+                )}
+                <img
+                  src={imageViewer.urls[imageViewer.currentIndex]}
+                  alt="Prescription"
+                  style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', transform: `scale(${imageViewer.zoom}) rotate(${imageViewer.rotate}deg)`, transition: 'transform 0.2s ease', transformOrigin: 'center center' }}
+                />
+                <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', alignItems: 'center', gap: '8px', opacity: 0.35, color: 'white', fontWeight: 700, letterSpacing: '0.06em', transform: 'rotate(-90deg)', pointerEvents: 'none' }}>
+                  <img src={logo} alt="Logo" style={{ width: '24px', filter: 'invert(1)' }} />
+                  <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>SPIRITUAL HOMEOPATHY</span>
+                </div>
+              </div>
               <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
                 <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, zoom: Math.min(prev.zoom + 0.2, 3) }))}>
                   <ZoomIn size={18} /> Zoom In
