@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { auth, db } from '../firebase';
 import { signOut } from 'firebase/auth';
-import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc, query, where, limit, orderBy } from 'firebase/firestore';
-import { LogOut, Users, Building2, Plus, LayoutDashboard, Eye, EyeOff, X, ExternalLink, FileImage, Calendar, Phone, Mail, MapPin, User, Trash2, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Briefcase, Clock, IndianRupee, Target, Package, ChevronLeft, ChevronRight, Coins, Gift, Tag, Apple } from 'lucide-react';
+import { collection, getDocs, getDoc, addDoc, doc, setDoc, deleteDoc, updateDoc, query, where, limit, orderBy } from 'firebase/firestore';
+import { LogOut, Users, Building2, Plus, LayoutDashboard, Eye, EyeOff, X, ExternalLink, FileImage, Calendar, Phone, Mail, MapPin, User, Trash2, RotateCcw, RotateCw, ZoomIn, ZoomOut, UserCheck, Briefcase, Clock, IndianRupee, Target, Package, ChevronLeft, ChevronRight, Coins, Gift, Tag, Apple, TrendingUp } from 'lucide-react';
 // We need a secondary app to create users without logging out the main admin
 import { initializeApp } from 'firebase/app';
 import { getAuth as getSecondaryAuth, createUserWithEmailAndPassword } from 'firebase/auth';
@@ -142,12 +142,15 @@ const SuperAdminDashboard = () => {
   // Revenue Settings & Filters State
   const [globalFee, setGlobalFee] = useState(600);
   const [revenueSearch, setRevenueSearch] = useState('');
-  const [revenueDate, setRevenueDate] = useState(new Date().toISOString().split('T')[0]);
+  const [revenueDate, setRevenueDate] = useState('');
   const [revenueYear, setRevenueYear] = useState('all');
   const [revenueMonth, setRevenueMonth] = useState('all');
   const [revenueSource, setRevenueSource] = useState('all');
   const [revenueBranchId, setRevenueBranchId] = useState('all');
   const [revenueMethod, setRevenueMethod] = useState('all');
+  const [revenueDoctor, setRevenueDoctor] = useState('all');
+  const [allTxCurrentPage, setAllTxCurrentPage] = useState(1);
+  const [allTxPerPage, setAllTxPerPage] = useState(25);
   const [isUpdatingFee, setIsUpdatingFee] = useState(false);
   const [feeBranchId, setFeeBranchId] = useState('');
   const [feeDoctorId, setFeeDoctorId] = useState('');
@@ -177,12 +180,13 @@ const SuperAdminDashboard = () => {
     setRevenueMonth('all');
     setRevenueSource('all');
     setRevenueMethod('all');
+    setRevenueDoctor('all');
   };
   // Pharmacy Revenue State
   const [medicineTransactions, setMedicineTransactions] = useState([]);
   const [medicineForms, setMedicineForms] = useState([]);
   const [pharmacySearch, setPharmacySearch] = useState('');
-  const [pharmacyDate, setPharmacyDate] = useState(new Date().toISOString().split('T')[0]);
+  const [pharmacyDate, setPharmacyDate] = useState('');
   const [pharmacyYear, setPharmacyYear] = useState('all');
   const [pharmacyMonth, setPharmacyMonth] = useState('all');
   const [pharmacySource, setPharmacySource] = useState('all');
@@ -240,7 +244,7 @@ const SuperAdminDashboard = () => {
     try {
       const patientsRef = collection(db, 'patients');
       let q;
-      
+
       const searchVal = searchQuery.trim();
       if (searchVal) {
         if (/^\d+$/.test(searchVal)) {
@@ -256,10 +260,10 @@ const SuperAdminDashboard = () => {
           q = query(patientsRef, where('fullName', '>=', capSearch), where('fullName', '<=', capSearch + '\uf8ff'), limit(100));
         }
       } else {
-        // Default: last 150 patients
-        q = query(patientsRef, orderBy('createdAt', 'desc'), limit(150));
+        // Default: fetch up to 5000 patients for admin history
+        q = query(patientsRef, orderBy('createdAt', 'desc'), limit(5000));
       }
-      
+
       const patientsSnap = await getDocs(q);
       const patientData = [];
       patientsSnap.forEach(doc => {
@@ -302,7 +306,7 @@ const SuperAdminDashboard = () => {
 
   const fetchMedicineTransactions = async () => {
     try {
-      const q = query(collection(db, 'transactions'), limit(150));
+      const q = query(collection(db, 'transactions'), limit(5000));
       const snap = await getDocs(q);
       const data = [];
       snap.forEach(doc => {
@@ -515,6 +519,52 @@ const SuperAdminDashboard = () => {
       });
       setRewardTransactions(transactions);
 
+      // Fetch ALL patients who have rewardPoints > 0
+      const rewardPatientsSnap = await getDocs(
+        query(collection(db, 'patients'), where('rewardPoints', '>', 0))
+      );
+      const rewardPatients = [];
+      rewardPatientsSnap.forEach(doc => {
+        rewardPatients.push({ id: doc.id, ...doc.data() });
+      });
+
+      // Also fetch patients by userId from transactions (in case they redeemed all points and have 0 now)
+      const transactionUserIds = [...new Set(transactions.map(t => t.userId).filter(Boolean))];
+      const existingIds = new Set(rewardPatients.map(p => p.id));
+
+      // Fetch any missing patient profiles from transactions
+      for (const userId of transactionUserIds) {
+        if (!existingIds.has(userId)) {
+          try {
+            const pDoc = await getDoc(doc(db, 'patients', userId));
+            if (pDoc.exists()) {
+              rewardPatients.push({ id: pDoc.id, ...pDoc.data() });
+              existingIds.add(pDoc.id);
+            }
+          } catch (e) {
+            // Skip if patient doc doesn't exist
+          }
+        }
+      }
+
+      // Merge with existing patients state (add any that are missing)
+      setPatients(prev => {
+        const prevIds = new Set(prev.map(p => p.id));
+        const merged = [...prev];
+        rewardPatients.forEach(rp => {
+          if (!prevIds.has(rp.id)) {
+            merged.push(rp);
+          } else {
+            // Update existing entry with latest rewardPoints
+            const idx = merged.findIndex(p => p.id === rp.id);
+            if (idx >= 0) {
+              merged[idx] = { ...merged[idx], rewardPoints: rp.rewardPoints };
+            }
+          }
+        });
+        return merged;
+      });
+
       // Also fetch appointments for patient name/phone resolution fallback
       const apptSnap = await getDocs(collection(db, 'appointments'));
       const appts = [];
@@ -545,12 +595,13 @@ const SuperAdminDashboard = () => {
       fetchPatients();
     } else if (activeTab === 'nutrition-revenue') {
       fetchNutritionPlans();
-    } else if (activeTab === 'pharmacy') {
+    } else if (activeTab === 'average-revenue' || activeTab === 'revenue') {
+      fetchPatients();
       fetchMedicineForms();
       fetchMedicineTransactions();
+      fetchStaff();
     }
   }, [activeTab, debouncedPatientsSearch]);
-
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (!imageViewer.open || !imageViewer.urls || imageViewer.urls.length <= 1) return;
@@ -905,14 +956,13 @@ const SuperAdminDashboard = () => {
       if (revenueDate || revenueYear !== 'all') matchesDateRange = false;
     }
 
-    // 4. Source Match
     const matchesSource = revenueSource === 'all' || (patient.source || 'Walk-in') === revenueSource;
+    const matchesMethod = revenueMethod === 'all' || patient.paymentMethod === revenueMethod;
 
-    // 5. Payment Method match
-    const matchesMethod = revenueMethod === 'all' ||
-      (patient.paymentStatus === 'paid' && patient.paymentMethod === revenueMethod);
+    const docName = patient.doctor || patient.doctorName || patient.assignDoctor || 'N/A';
+    const matchesDoctor = revenueDoctor === 'all' || docName === revenueDoctor;
 
-    return matchesSearch && matchesBranch && matchesDateRange && matchesSource && matchesMethod;
+    return matchesSearch && matchesBranch && matchesDateRange && matchesSource && matchesMethod && matchesDoctor;
   });
 
   // Calculate dynamic stats across paid patients inside the filtered list
@@ -943,9 +993,9 @@ const SuperAdminDashboard = () => {
     // 2. Map filtered revenue patients to CSV rows
     const rows = filteredRevenuePatients.map((patient, index) => {
       const sno = index + 1;
-      const regId = patient.regId || patient.registrationId || "N/A";
-      const name = patient.fullName || "N/A";
-      const phone = patient.phone || "N/A";
+      const regId = patient.registrationId || patient.regId || patient.regID || (patient.id && patient.id.startsWith('WK') ? patient.id : null) || "N/A";
+      const name = patient.fullName || patient.patientName || "N/A";
+      const phone = patient.phone || patient.patientPhone || patient.phoneNumber || patient.contactNumber || patient.contact || "N/A";
       const branch = patient.branchName || "Main Branch";
       const amount = patient.paymentStatus === 'paid' ? (patient.paymentAmount || 600) : 0;
       const method = patient.paymentStatus === 'paid' ? (patient.paymentMethod || "N/A").toUpperCase() : "N/A";
@@ -991,11 +1041,11 @@ const SuperAdminDashboard = () => {
 
   // Pharmacy Revenue Calculations
   const filteredPharmacyTransactions = medicineTransactions.filter(tr => {
-    const matchesSearch = !pharmacySearch.trim() ||
-      (tr.patientName && tr.patientName.toLowerCase().includes(pharmacySearch.toLowerCase())) ||
-      (tr.patientPhone && tr.patientPhone.includes(pharmacySearch.trim()));
+    const matchesSearch = !revenueSearch.trim() ||
+      (tr.patientName && tr.patientName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
+      (tr.patientPhone && tr.patientPhone.includes(revenueSearch.trim()));
 
-    const matchesBranch = pharmacyBranchId === 'all' || tr.branchId === pharmacyBranchId;
+    const matchesBranch = revenueBranchId === 'all' || tr.branchId === revenueBranchId;
 
     let matchesDate = true;
     if (tr.timestamp) {
@@ -1009,33 +1059,37 @@ const SuperAdminDashboard = () => {
       }
 
       if (d && !isNaN(d.getTime())) {
-        if (pharmacyDate) {
-          const filterDate = parseHTMLDateToDateObj(pharmacyDate);
+        if (revenueDate) {
+          const filterDate = parseHTMLDateToDateObj(revenueDate);
           if (filterDate) {
             d.setHours(0, 0, 0, 0);
             filterDate.setHours(0, 0, 0, 0);
             if (d.getTime() !== filterDate.getTime()) matchesDate = false;
           }
-        } else if (pharmacyYear !== 'all') {
-          if (d.getFullYear() !== parseInt(pharmacyYear, 10)) {
+        } else if (revenueYear !== 'all') {
+          if (d.getFullYear() !== parseInt(revenueYear, 10)) {
             matchesDate = false;
-          } else if (pharmacyMonth !== 'all') {
-            if (d.getMonth() + 1 !== parseInt(pharmacyMonth, 10)) {
+          } else if (revenueMonth !== 'all') {
+            if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
               matchesDate = false;
             }
           }
         }
       } else {
-        if (pharmacyDate || pharmacyYear !== 'all') matchesDate = false;
+        if (revenueDate || revenueYear !== 'all') matchesDate = false;
       }
     } else {
-      if (pharmacyDate || pharmacyYear !== 'all') matchesDate = false;
+      if (revenueDate || revenueYear !== 'all') matchesDate = false;
     }
 
-    const matchesSource = pharmacySource === 'all' || (tr.source || 'Walk-in') === pharmacySource;
-    const matchesMethod = pharmacyMethod === 'all' || tr.method === pharmacyMethod;
+    const matchesSource = revenueSource === 'all' || (tr.source || 'Walk-in') === revenueSource;
+    const matchesMethod = revenueMethod === 'all' || tr.method === revenueMethod;
 
-    return matchesSearch && matchesBranch && matchesDate && matchesSource && matchesMethod;
+    const patientDoc = tr.patientId ? patients.find(p => p.id === tr.patientId) : null;
+    const docName = tr.doctor || tr.doctorName || tr.prescribedBy || patientDoc?.doctor || patientDoc?.doctorName || patientDoc?.assignDoctor || 'N/A';
+    const matchesDoctor = revenueDoctor === 'all' || docName === revenueDoctor;
+
+    return matchesSearch && matchesBranch && matchesDate && matchesSource && matchesMethod && matchesDoctor;
   });
 
   const pharmacyTotal = filteredPharmacyTransactions.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
@@ -1045,13 +1099,13 @@ const SuperAdminDashboard = () => {
 
   // Filter medicine forms based on active dashboard selections
   const filteredMedicineForms = medicineForms.filter(form => {
-    const matchesSearch = !pharmacySearch.trim() ||
-      (form.patientName && form.patientName.toLowerCase().includes(pharmacySearch.toLowerCase())) ||
-      (form.phone && form.phone.includes(pharmacySearch.trim()));
+    const matchesSearch = !revenueSearch.trim() ||
+      (form.patientName && form.patientName.toLowerCase().includes(revenueSearch.toLowerCase())) ||
+      (form.phone && form.phone.includes(revenueSearch.trim()));
 
-    const selectedBranchName = branches.find(b => b.id === pharmacyBranchId)?.name;
-    const matchesBranch = pharmacyBranchId === 'all' ||
-      form.branchId === pharmacyBranchId ||
+    const selectedBranchName = branches.find(b => b.id === revenueBranchId)?.name;
+    const matchesBranch = revenueBranchId === 'all' ||
+      form.branchId === revenueBranchId ||
       (form.branchName && form.branchName === selectedBranchName);
 
     let matchesDate = true;
@@ -1074,30 +1128,34 @@ const SuperAdminDashboard = () => {
       }
 
       if (d && !isNaN(d.getTime())) {
-        if (pharmacyDate) {
-          const filterDate = parseHTMLDateToDateObj(pharmacyDate);
+        if (revenueDate) {
+          const filterDate = parseHTMLDateToDateObj(revenueDate);
           if (filterDate) {
             d.setHours(0, 0, 0, 0);
             filterDate.setHours(0, 0, 0, 0);
             if (d.getTime() !== filterDate.getTime()) matchesDate = false;
           }
-        } else if (pharmacyYear !== 'all') {
-          if (d.getFullYear() !== parseInt(pharmacyYear, 10)) {
+        } else if (revenueYear !== 'all') {
+          if (d.getFullYear() !== parseInt(revenueYear, 10)) {
             matchesDate = false;
-          } else if (pharmacyMonth !== 'all') {
-            if (d.getMonth() + 1 !== parseInt(pharmacyMonth, 10)) {
+          } else if (revenueMonth !== 'all') {
+            if (d.getMonth() + 1 !== parseInt(revenueMonth, 10)) {
               matchesDate = false;
             }
           }
         }
       } else {
-        if (pharmacyDate || pharmacyYear !== 'all') matchesDate = false;
+        if (revenueDate || revenueYear !== 'all') matchesDate = false;
       }
     } else {
-      if (pharmacyDate || pharmacyYear !== 'all') matchesDate = false;
+      if (revenueDate || revenueYear !== 'all') matchesDate = false;
     }
 
-    return matchesSearch && matchesBranch && matchesDate;
+    const patientDoc = form.patientId ? patients.find(p => p.id === form.patientId) : null;
+    const docName = form.doctor || form.doctorName || patientDoc?.doctor || patientDoc?.doctorName || patientDoc?.assignDoctor || 'N/A';
+    const matchesDoctor = revenueDoctor === 'all' || docName === revenueDoctor;
+
+    return matchesSearch && matchesBranch && matchesDate && matchesDoctor;
   });
 
   const medFormsTotalRevenue = filteredMedicineForms.reduce((sum, f) => sum + (Number(f.amountPaid) || 0), 0);
@@ -1227,7 +1285,7 @@ const SuperAdminDashboard = () => {
     const patientObj = patients.find(p => p.phone === member.patientMobile || p.id === member.patientId);
     return patientObj?.branchName || 'Unknown';
   };
-    const handlePackageExportToCSV = () => {
+  const handlePackageExportToCSV = () => {
     const displayMembers = packageMembers.filter(member => {
       const matchesSearch = !packagesSearch.trim() ||
         (member.patientName && member.patientName.toLowerCase().includes(packagesSearch.toLowerCase())) ||
@@ -1303,9 +1361,9 @@ const SuperAdminDashboard = () => {
     const headers = ["S.N.O", "Reg ID", "Patient Name", "Phone", "Branch", "Subject", "Doctor", "Date"];
     const rows = currentPatients.map((patient, index) => {
       const sno = indexOfFirstPatient + index + 1;
-      const regId = patient.registrationId || "N/A";
-      const name = patient.fullName || "N/A";
-      const phone = patient.phone || "N/A";
+      const regId = patient.registrationId || patient.regId || patient.regID || (patient.id && patient.id.startsWith('WK') ? patient.id : null) || "N/A";
+      const name = patient.fullName || patient.patientName || "N/A";
+      const phone = patient.phone || patient.patientPhone || patient.phoneNumber || patient.contact || "N/A";
       const branch = patient.branchName || "Unknown";
       const subject = patient.subject || "N/A";
       const doctor = patient.doctor || "N/A";
@@ -1366,6 +1424,243 @@ const SuperAdminDashboard = () => {
       setPatientsCurrentPage(totalPatientPages);
     }
   }, [patientsSearch, selectedBranchId, totalPatientPages, patientsCurrentPage]);
+
+  const allHistoryTransactions = useMemo(() => {
+    const list = [];
+    
+    // Consultations
+    filteredRevenuePatients.forEach(p => {
+      const timestamp = p.paymentCollectedAt ? new Date(p.paymentCollectedAt).getTime() : (p.appointmentDate ? new Date(p.appointmentDate).getTime() : 0);
+      let dateStr = "N/A";
+      if (p.paymentCollectedAt) dateStr = new Date(p.paymentCollectedAt).toLocaleString('en-IN');
+      else if (p.appointmentDate) dateStr = safeDateDisplay(p.appointmentDate);
+      
+      list.push({
+        id: `cons_${p.id}`,
+        type: 'Consultation',
+        regId: p.registrationId || p.regId || p.regID || (p.id && p.id.startsWith('WK') ? p.id : null) || 'N/A',
+        patientName: p.fullName || p.patientName || 'N/A',
+        phone: p.phone || p.patientPhone || p.phoneNumber || p.contactNumber || p.contact || 'N/A',
+        branch: p.branchName || 'Main Branch',
+        doctorName: p.doctor || p.doctorName || p.assignDoctor || 'N/A',
+        source: p.source || 'Walk-in',
+        amount: p.paymentStatus === 'paid' ? (p.itemsPaid?.consultation !== undefined ? p.itemsPaid.consultation : (p.paymentAmount || 600)) : 0,
+        method: (p.paymentMethod || 'N/A').toUpperCase(),
+        dateTime: dateStr,
+        timestamp,
+        status: p.paymentStatus === 'paid' ? 'PAID' : 'NOT PAID',
+        duration: 0
+      });
+    });
+
+    // Pharmacy
+    displayPharmacyTransactions.forEach(tr => {
+      const patientDoc = tr.patientId ? patients.find(p => p.id === tr.patientId) : null;
+      const timestamp = tr.timestamp?.toMillis ? tr.timestamp.toMillis() : new Date(tr.timestamp).getTime() || 0;
+      list.push({
+        id: `pharm_${tr.id || Math.random()}`,
+        type: 'Pharmacy',
+        regId: tr.registrationId || tr.regId || tr.regID || patientDoc?.registrationId || patientDoc?.regId || patientDoc?.regID || 'N/A',
+        patientName: tr.patientName || tr.fullName || patientDoc?.fullName || 'N/A',
+        phone: tr.patientPhone || tr.phone || tr.phoneNumber || patientDoc?.phone || patientDoc?.patientPhone || patientDoc?.phoneNumber || 'N/A',
+        branch: tr.branchName || 'Main Branch',
+        doctorName: tr.doctor || tr.doctorName || tr.prescribedBy || patientDoc?.doctor || patientDoc?.doctorName || patientDoc?.assignDoctor || 'N/A',
+        source: tr.source || 'Walk-in',
+        amount: tr.displayAmount || 0,
+        method: tr.methodDisplay || 'N/A',
+        dateTime: tr.fullDateTime,
+        timestamp,
+        status: 'PAID',
+        duration: 0
+      });
+    });
+
+    // Medicine
+    filteredMedicineForms.forEach(f => {
+      const patientDoc = f.patientId ? patients.find(p => p.id === f.patientId) : null;
+      const timestamp = f.createdAt?.toMillis ? f.createdAt.toMillis() : new Date(f.formDate).getTime() || 0;
+      let dateStr = safeDateDisplay(f.createdAt || f.formDate) || 'N/A';
+      if (f.createdAt?.toMillis) {
+          dateStr = new Date(f.createdAt.toMillis()).toLocaleString('en-IN');
+      }
+      
+      list.push({
+        id: `med_${f.id}`,
+        type: 'Medicine',
+        regId: f.registrationId || f.regId || f.regID || patientDoc?.registrationId || patientDoc?.regId || patientDoc?.regID || 'N/A',
+        patientName: f.patientName || f.fullName || patientDoc?.fullName || 'N/A',
+        phone: f.phone || f.patientPhone || f.phoneNumber || patientDoc?.phone || patientDoc?.patientPhone || patientDoc?.phoneNumber || 'N/A',
+        branch: f.branchName || 'Main Branch',
+        doctorName: f.doctor || f.doctorName || patientDoc?.doctor || patientDoc?.doctorName || patientDoc?.assignDoctor || 'N/A',
+        source: 'N/A',
+        amount: Number(f.amountPaid) || 0,
+        method: 'N/A',
+        dateTime: dateStr,
+        timestamp,
+        status: 'PAID',
+        duration: Number(f.duration) || 0
+      });
+    });
+
+    return list.sort((a, b) => b.timestamp - a.timestamp);
+  }, [filteredRevenuePatients, displayPharmacyTransactions, filteredMedicineForms, patients]);
+
+  const allTxTotalPages = Math.ceil(allHistoryTransactions.length / allTxPerPage) || 1;
+  const safeAllTxCurrentPage = Math.min(allTxCurrentPage, allTxTotalPages);
+  const indexOfLastAllTx = safeAllTxCurrentPage * allTxPerPage;
+  const indexOfFirstAllTx = indexOfLastAllTx - allTxPerPage;
+  const currentAllHistoryTransactions = allHistoryTransactions.slice(indexOfFirstAllTx, indexOfLastAllTx);
+
+  useEffect(() => {
+    if (allTxCurrentPage > allTxTotalPages) {
+      setAllTxCurrentPage(allTxTotalPages);
+    }
+  }, [allTxTotalPages, allTxCurrentPage]);
+
+  const renderRevenueFilters = (hideExport = false) => (
+    <div className="glass-panel" style={{ padding: '16px', marginBottom: '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Search Patient</label>
+        <input
+          type="text"
+          placeholder="Name or phone..."
+          className="glass-input"
+          value={revenueSearch}
+          onChange={(e) => setRevenueSearch(e.target.value)}
+          style={{ fontSize: '0.85rem', padding: '8px 12px' }}
+        />
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter Branch</label>
+        <select
+          className="glass-input"
+          value={revenueBranchId}
+          onChange={(e) => setRevenueBranchId(e.target.value)}
+          style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
+        >
+          <option value="all">All Branches</option>
+          {branches.map(branch => (
+            <option key={branch.id} value={branch.id}>{branch.name}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Date</label>
+        <input
+          type="date"
+          className="glass-input"
+          value={revenueDate}
+          onChange={(e) => { setRevenueDate(e.target.value); setRevenueYear('all'); setRevenueMonth('all'); }}
+          onClick={(e) => e.target.showPicker && e.target.showPicker()}
+          style={{ colorScheme: 'dark', fontSize: '0.85rem', padding: '8px 12px', cursor: 'pointer' }}
+        />
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Year</label>
+        <select
+          className="glass-input"
+          value={revenueYear}
+          onChange={(e) => { setRevenueYear(e.target.value); setRevenueDate(''); }}
+          style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
+        >
+          <option value="all">All Years</option>
+          <option value="2026">2026</option>
+          <option value="2025">2025</option>
+          <option value="2024">2024</option>
+          <option value="2023">2023</option>
+        </select>
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Month</label>
+        <select
+          className="glass-input"
+          value={revenueMonth}
+          onChange={(e) => { setRevenueMonth(e.target.value); setRevenueDate(''); if (revenueYear === 'all') setRevenueYear(new Date().getFullYear().toString()); }}
+          style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
+        >
+          <option value="all">All Months</option>
+          <option value="1">January</option>
+          <option value="2">February</option>
+          <option value="3">March</option>
+          <option value="4">April</option>
+          <option value="5">May</option>
+          <option value="6">June</option>
+          <option value="7">July</option>
+          <option value="8">August</option>
+          <option value="9">September</option>
+          <option value="10">October</option>
+          <option value="11">November</option>
+          <option value="12">December</option>
+        </select>
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Doctor</label>
+        <select
+          className="glass-input"
+          value={revenueDoctor}
+          onChange={(e) => setRevenueDoctor(e.target.value)}
+          style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
+        >
+          <option value="all">All Doctors</option>
+          {staffMembers.filter(s => s.role === 'doctor').map(doc => (
+            <option key={doc.id} value={doc.name || doc.fullName}>{doc.name || doc.fullName}</option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Patient Source</label>
+        <select
+          className="glass-input"
+          value={revenueSource}
+          onChange={(e) => setRevenueSource(e.target.value)}
+          style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
+        >
+          <option value="all">All Sources</option>
+          <option value="Walk-in">Walk-in</option>
+          <option value="Instagram">Instagram</option>
+          <option value="Facebook">Facebook</option>
+          <option value="Website">Website</option>
+          <option value="Google">Google</option>
+          <option value="Online">Online</option>
+          <option value="Practo">Practo</option>
+          <option value="Referral">Referral</option>
+          <option value="Youtube">Youtube</option>
+        </select>
+      </div>
+
+      <div className="form-group" style={{ marginBottom: 0 }}>
+        <label className="form-label" style={{ fontSize: '0.75rem' }}>Payment Mode</label>
+        <select
+          className="glass-input"
+          value={revenueMethod}
+          onChange={(e) => setRevenueMethod(e.target.value)}
+          style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
+        >
+          <option value="all">All Modes</option>
+          <option value="cash">Cash</option>
+          <option value="upi">UPI</option>
+          <option value="card">Card</option>
+        </select>
+      </div>
+
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <button onClick={handleResetRevenueFilters} className="btn-secondary" style={{ flex: 1, padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
+          <RotateCcw size={14} /> Reset
+        </button>
+        {!hideExport && (
+          <button onClick={handleExportToExcel} className="btn-primary" style={{ flex: 1, padding: '8px', background: '#10b981', borderColor: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
+            <ExternalLink size={14} /> Export
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <div className="app-container">
@@ -1467,7 +1762,7 @@ const SuperAdminDashboard = () => {
             onClick={() => setActiveTab('revenue')}
           >
             <IndianRupee size={18} />
-            <span className="sidebar-text">Consultation Revenue</span>
+            <span className="sidebar-text">Total Revenue</span>
           </button>
           <button
             style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'nutrition-revenue' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'nutrition-revenue' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
@@ -1477,12 +1772,13 @@ const SuperAdminDashboard = () => {
             <span className="sidebar-text">Nutrition Revenue</span>
           </button>
           <button
-            style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'pharmacy' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'pharmacy' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
-            onClick={() => setActiveTab('pharmacy')}
+            style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'average-revenue' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'average-revenue' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
+            onClick={() => setActiveTab('average-revenue')}
           >
-            <Briefcase size={18} />
-            <span className="sidebar-text">Pharmacy Revenue</span>
+            <TrendingUp size={18} />
+            <span className="sidebar-text">Average Revenue</span>
           </button>
+
           <button
             style={{ textAlign: 'left', display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 12px', border: 'none', background: 'transparent', color: activeTab === 'banners' ? '#ffffff' : 'rgba(255,255,255,0.7)', fontWeight: activeTab === 'banners' ? 700 : 500, cursor: 'pointer', transition: 'all 0.2s', fontSize: '0.8rem', whiteSpace: 'nowrap' }}
             onClick={() => setActiveTab('banners')}
@@ -1524,7 +1820,7 @@ const SuperAdminDashboard = () => {
 
       <main className="main-content">
         <GlobalAppointmentsSummary />
-        
+
         {activeTab === 'branches' && (
           <div className="fade-in">
             <div className="flex-between" style={{ marginBottom: '32px' }}>
@@ -1698,9 +1994,9 @@ const SuperAdminDashboard = () => {
                     currentPatients.map((patient, index) => (
                       <tr key={patient.id}>
                         <td data-label="S.N.O">{indexOfFirstPatient + index + 1}</td>
-                        <td data-label="Reg ID" style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{patient.registrationId || 'N/A'}</td>
+                        <td data-label="Reg ID" style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{patient.registrationId || patient.regId || patient.regID || (patient.id && patient.id.startsWith('WK') ? patient.id : null) || 'N/A'}</td>
                         <td data-label="Patient Name" style={{ fontWeight: 500 }}>{patient.fullName}</td>
-                        <td data-label="Phone">{patient.phone}</td>
+                        <td data-label="Phone">{patient.phone || patient.patientPhone || patient.phoneNumber || patient.contact || 'N/A'}</td>
                         <td data-label="Branch">
                           <span className="badge" style={{ background: 'rgba(168, 206, 58, 0.1)', color: 'var(--accent-color)' }}>
                             {patient.branchName || 'Unknown'}
@@ -2019,8 +2315,8 @@ const SuperAdminDashboard = () => {
             {/* Header Section */}
             <div className="flex-between" style={{ marginBottom: '32px' }}>
               <div>
-                <h2>Consultation Revenue Dashboard</h2>
-                <p style={{ color: 'var(--text-muted)' }}>Track consultation fees collected at reception across all branches</p>
+                <h2>Total Revenue Dashboard</h2>
+                <p style={{ color: 'var(--text-muted)' }}>Track all consultation, pharmacy, and medicine fees collected across branches</p>
               </div>
 
               {/* Global Fee Settings & Export Button */}
@@ -2045,293 +2341,41 @@ const SuperAdminDashboard = () => {
               </div>
             </div>
 
-            {/* Branch & Doctor Consultation Fee Settings */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px', marginBottom: '32px' }}>
-              {/* Form Panel */}
-              <div className="glass-panel" style={{ padding: '24px' }}>
-                <h3 style={{ marginBottom: '16px', fontSize: '1.1rem', fontWeight: 700 }}>Set Branch-Doctor Consultation Fee</h3>
-                <form onSubmit={handleSaveDoctorFee} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontSize: '0.8rem' }}>Select Branch</label>
-                    <select
-                      className="glass-input"
-                      value={feeBranchId}
-                      onChange={(e) => { setFeeBranchId(e.target.value); setFeeDoctorId(''); }}
-                      required
-                      style={{ background: 'var(--bg-dark)', width: '100%', padding: '8px 12px' }}
-                    >
-                      <option value="">-- Select Branch --</option>
-                      {branches.map(b => (
-                        <option key={b.id} value={b.id}>{b.name}</option>
-                      ))}
-                    </select>
-                  </div>
 
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontSize: '0.8rem' }}>Select Doctor</label>
-                    <select
-                      className="glass-input"
-                      value={feeDoctorId}
-                      onChange={(e) => setFeeDoctorId(e.target.value)}
-                      required
-                      disabled={!feeBranchId}
-                      style={{ background: 'var(--bg-dark)', width: '100%', padding: '8px 12px' }}
-                    >
-                      <option value="">-- Select Doctor --</option>
-                      {staffMembers
-                        .filter(s => s.role === 'doctor' && s.branchId === feeBranchId)
-                        .map(d => (
-                          <option key={d.id} value={d.id}>{d.name}</option>
-                        ))
-                      }
-                    </select>
-                  </div>
 
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ fontSize: '0.8rem' }}>Consultation Fee (₹)</label>
-                    <input
-                      type="number"
-                      className="glass-input"
-                      value={feeAmountValue}
-                      onChange={(e) => setFeeAmountValue(e.target.value)}
-                      required
-                      min="0"
-                      placeholder="e.g. 500"
-                      style={{ width: '100%', padding: '8px 12px' }}
-                    />
-                  </div>
-
-                  <button type="submit" className="btn-primary" disabled={isSavingDoctorFee} style={{ width: '100%', marginTop: '8px' }}>
-                    {isSavingDoctorFee ? 'Saving...' : 'Save Doctor Fee'}
-                  </button>
-                </form>
+            {/* Grand Total Quick Stats Grid */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid var(--primary-color)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Grand Total Revenue</span>
+                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>₹{(totalCollectedFees + pharmacyTotal + medFormsTotalRevenue).toLocaleString('en-IN')}</span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-main)', fontWeight: 600 }}>{paidPatients.length + filteredPharmacyTransactions.length + filteredMedicineForms.length} Transactions</span>
               </div>
 
-              {/* Table List Panel */}
-              <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column' }}>
-                <h3 style={{ marginBottom: '16px', fontSize: '1.1rem', fontWeight: 700 }}>Active Consultation Fees List</h3>
-                <div style={{ flex: 1, overflowY: 'auto', maxHeight: '320px' }}>
-                  <table className="glass-table" style={{ width: '100%', fontSize: '0.85rem' }}>
-                    <thead>
-                      <tr>
-                        <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 'bold' }}>Doctor</th>
-                        <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 'bold' }}>Branch</th>
-                        <th style={{ textAlign: 'left', padding: '10px 8px', fontWeight: 'bold' }}>Fee (₹)</th>
-                        <th style={{ textAlign: 'center', padding: '10px 8px', fontWeight: 'bold' }}>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {staffMembers.filter(s => s.role === 'doctor').length === 0 ? (
-                        <tr>
-                          <td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '16px' }}>No doctors registered.</td>
-                        </tr>
-                      ) : (
-                        staffMembers
-                          .filter(s => s.role === 'doctor')
-                          .map(d => {
-                            const hasCustomFee = d.consultationFee !== undefined && d.consultationFee !== null;
-                            return (
-                              <tr key={d.id}>
-                                <td style={{ padding: '10px 8px', fontWeight: 500 }}>{d.name}</td>
-                                <td style={{ padding: '10px 8px' }}>
-                                  <span className="badge" style={{ background: 'rgba(37, 142, 200, 0.1)', color: '#0ea5e9' }}>
-                                    {d.branchName || 'Unknown'}
-                                  </span>
-                                </td>
-                                <td style={{ padding: '10px 8px', fontWeight: 'bold' }}>
-                                  {hasCustomFee ? `₹${d.consultationFee}` : '-'}
-                                </td>
-                                <td style={{ padding: '10px 8px', textAlign: 'center' }}>
-                                  {hasCustomFee ? (
-                                    <button
-                                      onClick={() => handleResetDoctorFee(d.id)}
-                                      className="btn-secondary"
-                                      style={{ padding: '4px 10px', fontSize: '0.75rem', color: 'var(--danger)', border: '1px solid rgba(239, 68, 68, 0.2)', background: 'transparent' }}
-                                    >
-                                      Reset
-                                    </button>
-                                  ) : (
-                                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>-</span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })
-                      )}
-                    </tbody>
-                  </table>
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total By Mode</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem' }}>
+                  <div className="flex-between"><span>Cash</span> <strong style={{ color: '#f59e0b' }}>₹{(cashCollected + pharmacyCash).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex-between"><span>UPI</span> <strong style={{ color: '#0ea5e9' }}>₹{(upiCollected + pharmacyUpi).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex-between"><span>Card</span> <strong style={{ color: '#10b981' }}>₹{(cardCollected + pharmacyCard).toLocaleString('en-IN')}</strong></div>
+                </div>
+              </div>
+
+              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Revenue Split</span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem' }}>
+                  <div className="flex-between"><span>Consultations</span> <strong style={{ color: '#8b5cf6' }}>₹{totalCollectedFees.toLocaleString('en-IN')}</strong></div>
+                  <div className="flex-between"><span>Pharmacy</span> <strong style={{ color: '#ec4899' }}>₹{pharmacyTotal.toLocaleString('en-IN')}</strong></div>
+                  <div className="flex-between"><span>Medicine Prescriptions</span> <strong style={{ color: '#14b8a6' }}>₹{medFormsTotalRevenue.toLocaleString('en-IN')}</strong></div>
                 </div>
               </div>
             </div>
 
-            {/* Quick Stats Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-              {/* Total Revenue & Transactions */}
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid var(--primary-color)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Revenue</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>₹{totalCollectedFees}</span>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-main)', fontWeight: 600 }}>{paidPatients.length} Transactions</span>
-              </div>
+            {renderRevenueFilters()}
 
-              {/* By Mode */}
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>By Mode</span>
-                {paidPatients.length === 0 ? (
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>No data</span>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem' }}>
-                    <div className="flex-between"><span>Cash</span> <strong style={{ color: '#f59e0b' }}>₹{cashCollected}</strong></div>
-                    <div className="flex-between"><span>UPI</span> <strong style={{ color: '#0ea5e9' }}>₹{upiCollected}</strong></div>
-                    <div className="flex-between"><span>Card</span> <strong style={{ color: '#10b981' }}>₹{cardCollected}</strong></div>
-                  </div>
-                )}
-              </div>
-
-              {/* By Channel (Top 4) */}
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>By Channel (Top 4)</span>
-                {top4Channels.length === 0 ? (
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>No data</span>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem' }}>
-                    {top4Channels.map(([source, amount]) => (
-                      <div key={source} className="flex-between">
-                        <span>{source}</span> <strong style={{ color: '#8b5cf6' }}>₹{amount}</strong>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+            {/* Unified All Transactions History Table */}
+            <div className="flex-between" style={{ marginBottom: '16px', marginTop: '32px' }}>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700 }}>All Transactions History (Consultations, Pharmacy, Medicine)</h3>
             </div>
-
-            {/* Filters Bar */}
-            <div className="glass-panel" style={{ padding: '16px', marginBottom: '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Search Patient</label>
-                <input
-                  type="text"
-                  placeholder="Name or phone..."
-                  className="glass-input"
-                  value={revenueSearch}
-                  onChange={(e) => setRevenueSearch(e.target.value)}
-                  style={{ fontSize: '0.85rem', padding: '8px 12px' }}
-                />
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter Branch</label>
-                <select
-                  className="glass-input"
-                  value={revenueBranchId}
-                  onChange={(e) => setRevenueBranchId(e.target.value)}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Branches</option>
-                  {branches.map(branch => (
-                    <option key={branch.id} value={branch.id}>{branch.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Date</label>
-                <input
-                  type="date"
-                  className="glass-input"
-                  value={revenueDate}
-                  onChange={(e) => { setRevenueDate(e.target.value); setRevenueYear('all'); setRevenueMonth('all'); }}
-                  onClick={(e) => e.target.showPicker && e.target.showPicker()}
-                  style={{ colorScheme: 'dark', fontSize: '0.85rem', padding: '8px 12px', cursor: 'pointer' }}
-                />
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Year</label>
-                <select
-                  className="glass-input"
-                  value={revenueYear}
-                  onChange={(e) => { setRevenueYear(e.target.value); setRevenueDate(''); }}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Years</option>
-                  <option value="2026">2026</option>
-                  <option value="2025">2025</option>
-                  <option value="2024">2024</option>
-                  <option value="2023">2023</option>
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Month</label>
-                <select
-                  className="glass-input"
-                  value={revenueMonth}
-                  onChange={(e) => { setRevenueMonth(e.target.value); setRevenueDate(''); if (revenueYear === 'all') setRevenueYear(new Date().getFullYear().toString()); }}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Months</option>
-                  <option value="1">January</option>
-                  <option value="2">February</option>
-                  <option value="3">March</option>
-                  <option value="4">April</option>
-                  <option value="5">May</option>
-                  <option value="6">June</option>
-                  <option value="7">July</option>
-                  <option value="8">August</option>
-                  <option value="9">September</option>
-                  <option value="10">October</option>
-                  <option value="11">November</option>
-                  <option value="12">December</option>
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Patient Source</label>
-                <select
-                  className="glass-input"
-                  value={revenueSource}
-                  onChange={(e) => setRevenueSource(e.target.value)}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Sources</option>
-                  <option value="Walk-in">Walk-in</option>
-                  <option value="Instagram">Instagram</option>
-                  <option value="Facebook">Facebook</option>
-                  <option value="Website">Website</option>
-                  <option value="Google">Google</option>
-                  <option value="Online">Online</option>
-                  <option value="Practo">Practo</option>
-                  <option value="Referral">Referral</option>
-                  <option value="Youtube">Youtube</option>
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Payment Mode</label>
-                <select
-                  className="glass-input"
-                  value={revenueMethod}
-                  onChange={(e) => setRevenueMethod(e.target.value)}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Modes</option>
-                  <option value="cash">Cash</option>
-                  <option value="upi">UPI</option>
-                  <option value="card">Card</option>
-                </select>
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button onClick={handleResetRevenueFilters} className="btn-secondary" style={{ flex: 1, padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
-                  <RotateCcw size={14} /> Reset
-                </button>
-                <button onClick={handleExportToExcel} className="btn-primary" style={{ flex: 1, padding: '8px', background: '#10b981', borderColor: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
-                  <ExternalLink size={14} /> Export
-                </button>
-              </div>
-            </div>
-
-            {/* Collections History Table */}
             <div className="table-container glass-panel">
               <table>
                 <thead>
@@ -2341,6 +2385,7 @@ const SuperAdminDashboard = () => {
                     <th>Patient Name</th>
                     <th>Phone</th>
                     <th>Branch</th>
+                    <th>Doctor Treated</th>
                     <th>Source</th>
                     <th>Amount</th>
                     <th>Method</th>
@@ -2349,51 +2394,48 @@ const SuperAdminDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredRevenuePatients.length === 0 ? (
+                  {currentAllHistoryTransactions.length === 0 ? (
                     <tr>
-                      <td colSpan="10" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
-                        No fee collection records found for the selected filters.
+                      <td colSpan="12" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>
+                        No transactions found.
                       </td>
                     </tr>
                   ) : (
-                    filteredRevenuePatients.map((patient, index) => (
-                      <tr key={patient.id}>
-                        <td>{index + 1}</td>
-                        <td style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{patient.regId || patient.registrationId || 'N/A'}</td>
-                        <td style={{ fontWeight: 500 }}>{patient.fullName}</td>
-                        <td>{patient.phone}</td>
+                    currentAllHistoryTransactions.map((tx, index) => (
+                      <tr key={tx.id}>
+                        <td>{indexOfFirstAllTx + index + 1}</td>
+                        <td style={{ color: 'var(--primary-color)', fontWeight: '600' }}>{tx.regId}</td>
+                        <td style={{ fontWeight: 500 }}>{tx.patientName}</td>
+                        <td>{tx.phone}</td>
                         <td>
                           <span className="badge" style={{ background: 'rgba(37, 142, 200, 0.1)', color: '#0ea5e9' }}>
-                            {patient.branchName || 'Main Branch'}
+                            {tx.branch}
                           </span>
                         </td>
+                        <td>{tx.doctorName}</td>
                         <td>
                           <span className="badge" style={{ background: 'rgba(139, 92, 246, 0.1)', color: '#8b5cf6' }}>
-                            {patient.source || 'Walk-in'}
+                            {tx.source}
                           </span>
                         </td>
-                        <td style={{ fontWeight: 'bold' }}>₹{patient.paymentStatus === 'paid' ? (patient.itemsPaid?.consultation !== undefined ? patient.itemsPaid.consultation : (patient.paymentAmount || 600)) : 0}</td>
-                        <td>
-                          {patient.paymentStatus === 'paid' ? (
-                            <span className="badge" style={{
-                              background: patient.paymentMethod === 'cash' ? 'rgba(245, 158, 11, 0.1)' :
-                                patient.paymentMethod === 'upi' ? 'rgba(14, 165, 233, 0.1)' : 'rgba(16, 185, 129, 0.1)',
-                              color: patient.paymentMethod === 'cash' ? '#f59e0b' :
-                                patient.paymentMethod === 'upi' ? '#0ea5e9' : '#10b981'
-                            }}>
-                              {patient.paymentMethod?.toUpperCase()}
-                            </span>
-                          ) : 'N/A'}
-                        </td>
-                        <td>
-                          {patient.paymentCollectedAt ? safeDateDisplay(patient.paymentCollectedAt) : (patient.appointmentDate ? formatDateToDisplay(patient.appointmentDate) : 'N/A')}
-                        </td>
+                        <td style={{ fontWeight: 'bold' }}>₹{tx.amount}</td>
                         <td>
                           <span className="badge" style={{
-                            background: patient.paymentStatus === 'paid' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
-                            color: patient.paymentStatus === 'paid' ? '#10b981' : '#ef4444'
+                            background: tx.method === 'CASH' ? 'rgba(245, 158, 11, 0.1)' :
+                              tx.method === 'UPI' ? 'rgba(14, 165, 233, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+                            color: tx.method === 'CASH' ? '#f59e0b' :
+                              tx.method === 'UPI' ? '#0ea5e9' : '#10b981'
                           }}>
-                            {patient.paymentStatus === 'paid' ? 'PAID' : 'NOT PAID'}
+                            {tx.method}
+                          </span>
+                        </td>
+                        <td>{tx.dateTime}</td>
+                        <td>
+                          <span className="badge" style={{
+                            background: tx.status === 'PAID' ? 'rgba(16, 185, 129, 0.1)' : 'rgba(239, 68, 68, 0.1)',
+                            color: tx.status === 'PAID' ? '#10b981' : '#ef4444'
+                          }}>
+                            {tx.status}
                           </span>
                         </td>
                       </tr>
@@ -2402,8 +2444,156 @@ const SuperAdminDashboard = () => {
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination Controls */}
+            {allHistoryTransactions.length > 0 && (
+              <div className="pagination-container" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '16px', flexWrap: 'wrap', gap: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Rows per page:</span>
+                  <select
+                    className="glass-input"
+                    style={{ padding: '4px 8px', width: 'auto', fontSize: '0.85rem' }}
+                    value={allTxPerPage}
+                    onChange={(e) => {
+                      setAllTxPerPage(Number(e.target.value));
+                      setAllTxCurrentPage(1);
+                    }}
+                  >
+                    <option value="25">25</option>
+                    <option value="50">50</option>
+                    <option value="75">75</option>
+                  </select>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    Showing {indexOfFirstAllTx + 1} to {Math.min(indexOfLastAllTx, allHistoryTransactions.length)} of {allHistoryTransactions.length} entries
+                  </span>
+                </div>
+                
+                <div className="pagination-controls" style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setAllTxCurrentPage(prev => Math.max(prev - 1, 1))}
+                    disabled={allTxCurrentPage === 1}
+                    style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                  >
+                    Previous
+                  </button>
+                  <span style={{ display: 'flex', alignItems: 'center', padding: '0 8px', fontSize: '0.85rem', fontWeight: 600 }}>
+                    Page {allTxCurrentPage} of {allTxTotalPages}
+                  </span>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setAllTxCurrentPage(prev => Math.min(prev + 1, allTxTotalPages))}
+                    disabled={allTxCurrentPage === allTxTotalPages}
+                    style={{ padding: '6px 12px', fontSize: '0.85rem' }}
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
+
+        {activeTab === 'average-revenue' && (() => {
+          // Compute Averages using Patient Duration
+          const branchStats = {};
+          // Initialize official branches
+          branches.forEach(b => {
+            branchStats[b.name] = { total: 0, totalDuration: 0 };
+          });
+
+          allHistoryTransactions.forEach(tx => {
+            const amt = Number(tx.amount) || 0;
+            const dur = Number(tx.duration) || 0;
+
+            let br = tx.branch ? tx.branch.trim() : '';
+            
+            // Attempt to normalize branch name against official branches
+            if (branches.length > 0) {
+              let matched = branches.find(b => b.name.toLowerCase() === br.toLowerCase());
+              if (!matched) {
+                // substring match to catch "Branch 1" vs "branch 1" or "Kukatpally Branch" vs "Kukatpally"
+                matched = branches.find(b => br.toLowerCase().includes(b.name.toLowerCase()) || b.name.toLowerCase().includes(br.toLowerCase()));
+              }
+              if (matched) {
+                br = matched.name;
+              } else if (br === 'Main Branch' || br === 'Main' || !br) {
+                // If it's a generic unassigned, map to the first official branch to keep it clean (or just use the first branch as default)
+                br = branches[0].name;
+              } else {
+                // Keep the typo if it's completely unmatchable, but ideally it won't reach here
+              }
+            } else {
+              br = br || 'Main Branch';
+            }
+
+            if (!branchStats[br]) branchStats[br] = { total: 0, totalDuration: 0 };
+            branchStats[br].total += amt;
+            branchStats[br].totalDuration += dur;
+          });
+
+          return (
+            <div className="tab-content fade-in">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
+                <div>
+                  <h2 className="tab-title">Average Revenue</h2>
+                  <p className="tab-subtitle">Branch-wise average monthly revenue.</p>
+                </div>
+              </div>
+
+              {/* Added Global Filters for Average Revenue */}
+              {renderRevenueFilters(true)}
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '24px' }}>
+                
+                {/* Branch-wise Revenue Panel */}
+                <div>
+                  <h3 style={{ fontSize: '1.1rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <Building2 size={20} color="var(--primary-color)" />
+                    Branch-wise Average Revenue Per Month
+                  </h3>
+                  <div className="table-container glass-panel" style={{ margin: 0 }}>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th style={{ textAlign: 'left' }}>Branch</th>
+                          <th style={{ textAlign: 'right' }}>Total Revenue</th>
+                          <th style={{ textAlign: 'center' }}>Total Duration Months</th>
+                          <th style={{ textAlign: 'right' }}>Avg / Month</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Object.entries(branchStats).filter(([br]) => branches.some(b => b.name === br)).length === 0 ? (
+                          <tr><td colSpan="4" style={{ textAlign: 'center', padding: '24px', color: 'var(--text-muted)' }}>No data available</td></tr>
+                        ) : (
+                          Object.entries(branchStats)
+                            .filter(([br]) => branches.some(b => b.name === br))
+                            .sort((a,b) => b[1].total - a[1].total)
+                            .map(([br, data]) => {
+                            const avg = data.totalDuration > 0 ? (data.total / data.totalDuration).toFixed(2) : 0;
+                            return (
+                              <tr key={br}>
+                                <td style={{ fontWeight: 500 }}>{br}</td>
+                                <td style={{ textAlign: 'right' }}>₹{data.total.toLocaleString('en-IN')}</td>
+                                <td style={{ textAlign: 'center' }}>{data.totalDuration}</td>
+                                <td style={{ textAlign: 'right', fontWeight: 'bold', color: 'var(--primary-color)' }}>
+                                  {data.totalDuration > 0 ? `₹${Number(avg).toLocaleString('en-IN')}` : 'N/A'}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+
+
+              </div>
+            </div>
+          );
+        })()}
 
         {activeTab === 'nutrition-revenue' && (() => {
           // Filter nutrition plans
@@ -2642,1514 +2832,1278 @@ const SuperAdminDashboard = () => {
           );
         })()}
 
-        {activeTab === 'pharmacy' && (
-          <div className="fade-in">
-            {/* Header Section */}
-            <div className="flex-between" style={{ marginBottom: '24px' }}>
-              <div>
-                <h2>Pharmacy & Medicine Revenue Dashboard</h2>
-                <p style={{ color: 'var(--text-muted)' }}>Track medicine fees collected at reception across all branches</p>
-              </div>
+
+{
+  activeTab === 'banners' && (
+    <div className="fade-in">
+      <div className="flex-between" style={{ marginBottom: '32px' }}>
+        <div>
+          <h2>Banner Management Dashboard</h2>
+          <p style={{ color: 'var(--text-muted)' }}>Upload, preview, and delete patient-app promotional banners</p>
+        </div>
+      </div>
+
+      {/* Main Form and Presets Grid */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '32px', marginBottom: '40px' }}>
+
+        {/* Form panel */}
+        <div className="glass-panel" style={{ padding: '28px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-main)' }}>Publish / Update Banner</h3>
+
+          <form onSubmit={handlePublishBanner} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="form-group">
+              <label className="form-label">Target Page</label>
+              <select
+                className="glass-input"
+                value={bannerForm.id}
+                onChange={(e) => setBannerForm({ ...bannerForm, id: e.target.value })}
+                style={{ background: 'var(--bg-dark)' }}
+              >
+                <option value="home">Main Home Banner (Ratio 350:160)</option>
+                <option value="doctors">Doctors List Banner (Ratio 350:120)</option>
+                <option value="booking">Booking Page Banner (Ratio 350:120)</option>
+              </select>
             </div>
 
-            {/* Quick Stats Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid var(--primary-color)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Pharmacy Revenue</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>₹{pharmacyTotal}</span>
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{filteredPharmacyTransactions.length} Transactions</span>
-              </div>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Cash Total</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#f59e0b' }}>₹{pharmacyCash}</span>
-              </div>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #0ea5e9', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>UPI/PhonePe/GPay Total</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#0ea5e9' }}>₹{pharmacyUpi}</span>
-              </div>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #10b981', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Card Total</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#10b981' }}>₹{pharmacyCard}</span>
-              </div>
-            </div>
-
-            {/* Filters Bar */}
-            <div className="glass-panel" style={{ padding: '16px', marginBottom: '20px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px', alignItems: 'flex-end' }}>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Search Patient</label>
+            <div className="form-group">
+              <label className="form-label">Upload Banner Image File</label>
+              <div style={{
+                border: '2px dashed var(--border-color)',
+                borderRadius: '12px',
+                padding: '24px',
+                textAlign: 'center',
+                cursor: 'pointer',
+                background: 'rgba(0, 0, 0, 0.1)',
+                position: 'relative',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '12px'
+              }}>
                 <input
-                  type="text"
-                  placeholder="Name or phone..."
-                  className="glass-input"
-                  value={pharmacySearch}
-                  onChange={(e) => setPharmacySearch(e.target.value)}
-                  style={{ fontSize: '0.85rem', padding: '8px 12px' }}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleFileChange}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    opacity: 0,
+                    cursor: 'pointer'
+                  }}
                 />
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter Branch</label>
-                <select
-                  className="glass-input"
-                  value={pharmacyBranchId}
-                  onChange={(e) => setPharmacyBranchId(e.target.value)}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Branches</option>
-                  {branches.map(b => (
-                    <option key={b.id} value={b.id}>{b.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Date</label>
-                <input
-                  type="date"
-                  className="glass-input"
-                  value={pharmacyDate}
-                  onChange={(e) => { setPharmacyDate(e.target.value); setPharmacyYear('all'); setPharmacyMonth('all'); }}
-                  onClick={(e) => e.target.showPicker && e.target.showPicker()}
-                  style={{ colorScheme: 'dark', fontSize: '0.85rem', padding: '8px 12px', cursor: 'pointer' }}
-                />
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Year</label>
-                <select
-                  className="glass-input"
-                  value={pharmacyYear}
-                  onChange={(e) => { setPharmacyYear(e.target.value); setPharmacyDate(''); }}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Years</option>
-                  <option value="2026">2026</option>
-                  <option value="2025">2025</option>
-                  <option value="2024">2024</option>
-                  <option value="2023">2023</option>
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Filter by Month</label>
-                <select
-                  className="glass-input"
-                  value={pharmacyMonth}
-                  onChange={(e) => { setPharmacyMonth(e.target.value); setPharmacyDate(''); if (pharmacyYear === 'all') setPharmacyYear(new Date().getFullYear().toString()); }}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Months</option>
-                  <option value="1">January</option>
-                  <option value="2">February</option>
-                  <option value="3">March</option>
-                  <option value="4">April</option>
-                  <option value="5">May</option>
-                  <option value="6">June</option>
-                  <option value="7">July</option>
-                  <option value="8">August</option>
-                  <option value="9">September</option>
-                  <option value="10">October</option>
-                  <option value="11">November</option>
-                  <option value="12">December</option>
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Patient Source</label>
-                <select
-                  className="glass-input"
-                  value={pharmacySource}
-                  onChange={(e) => setPharmacySource(e.target.value)}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Sources</option>
-                  <option value="Walk-in">Walk-in</option>
-                  <option value="Instagram">Instagram</option>
-                  <option value="Facebook">Facebook</option>
-                  <option value="Website">Website</option>
-                  <option value="Google">Google</option>
-                  <option value="Online">Online</option>
-                  <option value="Practo">Practo</option>
-                  <option value="Referral">Referral</option>
-                  <option value="Youtube">Youtube</option>
-                </select>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontSize: '0.75rem' }}>Payment Mode</label>
-                <select
-                  className="glass-input"
-                  value={pharmacyMethod}
-                  onChange={(e) => setPharmacyMethod(e.target.value)}
-                  style={{ background: 'var(--bg-dark)', fontSize: '0.85rem', padding: '8px 12px' }}
-                >
-                  <option value="all">All Modes</option>
-                  <option value="cash">Cash</option>
-                  <option value="upi">UPI</option>
-                  <option value="phonepe">PhonePe</option>
-                  <option value="gpay">GPay</option>
-                  <option value="card">Card</option>
-                </select>
-              </div>
-
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button onClick={handleResetPharmacyFilters} className="btn-secondary" style={{ flex: 1, padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
-                  <RotateCcw size={14} /> Reset
-                </button>
-                <button onClick={handlePharmacyExportToExcel} className="btn-primary" style={{ flex: 1, padding: '8px', background: '#10b981', borderColor: '#10b981', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', fontSize: '0.85rem' }}>
-                  <ExternalLink size={14} /> Export
-                </button>
-              </div>
-            </div>
-
-            {/* Average Revenue Per Revenue Month Stats */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Medicine Revenue (Prescriptions)</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#8b5cf6' }}>₹{medFormsTotalRevenue.toLocaleString('en-IN')}</span>
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{filteredMedicineForms.length} Prescription Forms</span>
-              </div>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #ec4899', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Subscription Months</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#ec4899' }}>{medFormsTotalMonths} Months</span>
-              </div>
-              <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #14b8a6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Avg Revenue Per Month (Overall)</span>
-                <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#14b8a6' }}>₹{Math.round(avgRevPerMonthOverall).toLocaleString('en-IN')}</span>
-                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Formula: Total Revenue ÷ Total Months</span>
-              </div>
-            </div>
-
-            {/* Breakdowns Row */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
-              {/* Branch breakdown */}
-              <div className="glass-panel" style={{ padding: '20px' }}>
-                <h3 style={{ marginBottom: '16px', fontSize: '1rem', fontWeight: 700 }}>Branch-wise Average Revenue Per Month</h3>
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="glass-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
-                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Branch</th>
-                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Revenue</th>
-                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Months</th>
-                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Avg / Month</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {branchWiseAvgRevenue.length === 0 ? (
-                        <tr>
-                          <td colSpan="4" style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>No data available</td>
-                        </tr>
-                      ) : (
-                        branchWiseAvgRevenue.map(b => (
-                          <tr key={b.branchId} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                            <td style={{ fontWeight: 600, padding: '8px 10px' }}>{b.branchName}</td>
-                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>₹{b.revenue.toLocaleString('en-IN')}</td>
-                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>{b.months} M</td>
-                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary-color)', padding: '8px 10px' }}>₹{Math.round(b.avg).toLocaleString('en-IN')}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                <FileImage size={32} style={{ color: 'var(--primary-color)' }} />
+                <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-main)' }}>
+                  {bannerForm.imageUrl ? '✓ Image Loaded (Click to Change)' : 'Click or Drag & Drop Image Here'}
                 </div>
-              </div>
-
-              {/* Doctor breakdown */}
-              <div className="glass-panel" style={{ padding: '20px' }}>
-                <h3 style={{ marginBottom: '16px', fontSize: '1rem', fontWeight: 700 }}>Doctor-wise Average Revenue Per Month</h3>
-                <div style={{ overflowX: 'auto' }}>
-                  <table className="glass-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ borderBottom: '2px solid var(--border-color)' }}>
-                        <th style={{ textAlign: 'left', padding: '8px 10px' }}>Doctor</th>
-                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Revenue</th>
-                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Months</th>
-                        <th style={{ textAlign: 'right', padding: '8px 10px' }}>Avg / Month</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {doctorWiseAvgRevenue.length === 0 ? (
-                        <tr>
-                          <td colSpan="4" style={{ textAlign: 'center', padding: '12px', color: 'var(--text-muted)' }}>No data available</td>
-                        </tr>
-                      ) : (
-                        doctorWiseAvgRevenue.map(d => (
-                          <tr key={d.doctorName} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                            <td style={{ fontWeight: 600, padding: '8px 10px' }}>{d.doctorName}</td>
-                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>₹{d.revenue.toLocaleString('en-IN')}</td>
-                            <td style={{ textAlign: 'right', padding: '8px 10px' }}>{d.months} M</td>
-                            <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--primary-color)', padding: '8px 10px' }}>₹{Math.round(d.avg).toLocaleString('en-IN')}</td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
+                <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                  Supports JPG, PNG, JPEG (Max 2MB)
                 </div>
               </div>
             </div>
 
-            {/* Transactions Table */}
-            <div className="table-container glass-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th>S.N.O</th>
-                    <th>Patient Name</th>
-                    <th>Branch</th>
-                    <th>Amount</th>
-                    <th>Method</th>
-                    <th>Date / Time</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayPharmacyTransactions.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No pharmacy transactions match your filters.</td>
-                    </tr>
-                  ) : (
-                    displayPharmacyTransactions.map((tr, index) => (
-                      <tr key={index}>
-                        <td data-label="S.N.O">{index + 1}</td>
-                        <td data-label="Patient Name" style={{ fontWeight: 500 }}>{tr.patientName || 'N/A'}</td>
-                        <td data-label="Branch">
-                          <span className="badge" style={{ background: 'rgba(168, 206, 58, 0.1)', color: 'var(--accent-color)' }}>
-                            {tr.branchName || 'Unknown'}
-                          </span>
-                        </td>
-                        <td data-label="Amount" style={{ fontWeight: 600, color: 'var(--primary-color)' }}>
-                          ₹{tr.displayAmount}
-                        </td>
-                        <td data-label="Method">
-                          <span className="badge badge-primary" style={{ background: 'var(--bg-dark)', color: 'var(--text-main)', border: '1px solid var(--border-color)' }}>
-                            {tr.methodDisplay}
-                          </span>
-                        </td>
-                        <td data-label="Date / Time">
-                          {tr.fullDateTime}
-                        </td>
-                        <td data-label="Status">
-                          <span className="badge badge-success">PAID</span>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
+            {bannerForm.imageUrl && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <label className="form-label">Selected Image Preview</label>
+                <div style={{
+                  borderRadius: '8px',
+                  overflow: 'hidden',
+                  aspectRatio: bannerForm.id === 'home' ? '35/16' : '35/12',
+                  border: '1px solid var(--border-color)'
+                }}>
+                  <img src={bannerForm.imageUrl} alt="Uploaded preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                </div>
+              </div>
+            )}
+
+            <button type="submit" className="btn-primary" style={{ marginTop: '8px' }} disabled={isUpdatingBanner}>
+              {isUpdatingBanner ? 'Publishing...' : 'Publish Live Banner'}
+            </button>
+          </form>
+        </div>
+
+        {/* Quick Presets panel */}
+        <div className="glass-panel" style={{ padding: '28px' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-main)', marginBottom: '16px' }}>Curated Banner Presets</h3>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '20px' }}>Click any template below to select it instantly, then hit publish.</p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
+            {[
+              { name: 'Chronic Disease Camp', url: 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&q=80&w=800' },
+              { name: 'Immunology Campaign', url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&q=80&w=800' },
+              { name: 'Holistic Wellness', url: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&q=80&w=800' },
+              { name: 'Modern SPH Clinic', url: 'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&q=80&w=800' }
+            ].map((p, i) => (
+              <div
+                key={i}
+                onClick={() => setBannerForm({ ...bannerForm, imageUrl: p.url })}
+                style={{
+                  border: bannerForm.imageUrl === p.url ? '2px solid var(--primary-color)' : '1px solid var(--border-color)',
+                  borderRadius: '12px',
+                  overflow: 'hidden',
+                  cursor: 'pointer',
+                  background: 'var(--bg-dark)'
+                }}
+              >
+                <img src={p.url} alt={p.name} style={{ width: '100%', height: '80px', objectFit: 'cover' }} />
+                <div style={{ padding: '8px', fontSize: '11px', fontWeight: '600', color: 'var(--text-main)', textAlign: 'center' }}>{p.name}</div>
+              </div>
+            ))}
           </div>
-        )}
+        </div>
+      </div>
 
-        {activeTab === 'banners' && (
-          <div className="fade-in">
-            <div className="flex-between" style={{ marginBottom: '32px' }}>
-              <div>
-                <h2>Banner Management Dashboard</h2>
-                <p style={{ color: 'var(--text-muted)' }}>Upload, preview, and delete patient-app promotional banners</p>
-              </div>
-            </div>
+      {/* Current Live Banners Listing */}
+      <h3 style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', marginBottom: '20px' }}>Active Live Banners</h3>
 
-            {/* Main Form and Presets Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '32px', marginBottom: '40px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px' }}>
+        {['home', 'doctors', 'booking'].map(id => {
+          const banner = bannersList.find(b => b.id === id);
+          const titleMap = {
+            home: 'Main Home Page Banner',
+            doctors: 'Doctors Page Banner',
+            booking: 'Booking Selection Banner'
+          };
+          const sizeMap = {
+            home: 'Aspect Ratio 35:16 (350x160 px)',
+            doctors: 'Aspect Ratio 35:12 (350x120 px)',
+            booking: 'Aspect Ratio 35:12 (350x120 px)'
+          };
 
-              {/* Form panel */}
-              <div className="glass-panel" style={{ padding: '28px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-main)' }}>Publish / Update Banner</h3>
-
-                <form onSubmit={handlePublishBanner} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div className="form-group">
-                    <label className="form-label">Target Page</label>
-                    <select
-                      className="glass-input"
-                      value={bannerForm.id}
-                      onChange={(e) => setBannerForm({ ...bannerForm, id: e.target.value })}
-                      style={{ background: 'var(--bg-dark)' }}
-                    >
-                      <option value="home">Main Home Banner (Ratio 350:160)</option>
-                      <option value="doctors">Doctors List Banner (Ratio 350:120)</option>
-                      <option value="booking">Booking Page Banner (Ratio 350:120)</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Upload Banner Image File</label>
-                    <div style={{
-                      border: '2px dashed var(--border-color)',
-                      borderRadius: '12px',
-                      padding: '24px',
-                      textAlign: 'center',
-                      cursor: 'pointer',
-                      background: 'rgba(0, 0, 0, 0.1)',
-                      position: 'relative',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '12px'
-                    }}>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        onChange={handleFileChange}
-                        style={{
-                          position: 'absolute',
-                          top: 0,
-                          left: 0,
-                          width: '100%',
-                          height: '100%',
-                          opacity: 0,
-                          cursor: 'pointer'
-                        }}
-                      />
-                      <FileImage size={32} style={{ color: 'var(--primary-color)' }} />
-                      <div style={{ fontSize: '14px', fontWeight: '600', color: 'var(--text-main)' }}>
-                        {bannerForm.imageUrl ? '✓ Image Loaded (Click to Change)' : 'Click or Drag & Drop Image Here'}
-                      </div>
-                      <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        Supports JPG, PNG, JPEG (Max 2MB)
-                      </div>
-                    </div>
-                  </div>
-
-                  {bannerForm.imageUrl && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <label className="form-label">Selected Image Preview</label>
-                      <div style={{
-                        borderRadius: '8px',
-                        overflow: 'hidden',
-                        aspectRatio: bannerForm.id === 'home' ? '35/16' : '35/12',
-                        border: '1px solid var(--border-color)'
-                      }}>
-                        <img src={bannerForm.imageUrl} alt="Uploaded preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      </div>
-                    </div>
-                  )}
-
-                  <button type="submit" className="btn-primary" style={{ marginTop: '8px' }} disabled={isUpdatingBanner}>
-                    {isUpdatingBanner ? 'Publishing...' : 'Publish Live Banner'}
+          return (
+            <div key={id} className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              <div className="flex-between">
+                <div>
+                  <h4 style={{ fontWeight: '700', color: 'var(--text-main)' }}>{titleMap[id]}</h4>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{sizeMap[id]}</span>
+                </div>
+                {banner && (
+                  <button
+                    className="btn-secondary"
+                    style={{ color: 'var(--danger)', border: 'none', padding: '6px' }}
+                    onClick={() => handleDeleteBanner(id)}
+                  >
+                    <Trash2 size={18} />
                   </button>
-                </form>
+                )}
               </div>
 
-              {/* Quick Presets panel */}
-              <div className="glass-panel" style={{ padding: '28px' }}>
-                <h3 style={{ fontSize: '18px', fontWeight: '700', color: 'var(--text-main)', marginBottom: '16px' }}>Curated Banner Presets</h3>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '20px' }}>Click any template below to select it instantly, then hit publish.</p>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '12px' }}>
-                  {[
-                    { name: 'Chronic Disease Camp', url: 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?auto=format&fit=crop&q=80&w=800' },
-                    { name: 'Immunology Campaign', url: 'https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&fit=crop&q=80&w=800' },
-                    { name: 'Holistic Wellness', url: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&q=80&w=800' },
-                    { name: 'Modern SPH Clinic', url: 'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&q=80&w=800' }
-                  ].map((p, i) => (
-                    <div
-                      key={i}
-                      onClick={() => setBannerForm({ ...bannerForm, imageUrl: p.url })}
-                      style={{
-                        border: bannerForm.imageUrl === p.url ? '2px solid var(--primary-color)' : '1px solid var(--border-color)',
-                        borderRadius: '12px',
-                        overflow: 'hidden',
-                        cursor: 'pointer',
-                        background: 'var(--bg-dark)'
-                      }}
-                    >
-                      <img src={p.url} alt={p.name} style={{ width: '100%', height: '80px', objectFit: 'cover' }} />
-                      <div style={{ padding: '8px', fontSize: '11px', fontWeight: '600', color: 'var(--text-main)', textAlign: 'center' }}>{p.name}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Current Live Banners Listing */}
-            <h3 style={{ fontSize: '20px', fontWeight: '800', color: 'var(--text-main)', marginBottom: '20px' }}>Active Live Banners</h3>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px' }}>
-              {['home', 'doctors', 'booking'].map(id => {
-                const banner = bannersList.find(b => b.id === id);
-                const titleMap = {
-                  home: 'Main Home Page Banner',
-                  doctors: 'Doctors Page Banner',
-                  booking: 'Booking Selection Banner'
-                };
-                const sizeMap = {
-                  home: 'Aspect Ratio 35:16 (350x160 px)',
-                  doctors: 'Aspect Ratio 35:12 (350x120 px)',
-                  booking: 'Aspect Ratio 35:12 (350x120 px)'
-                };
-
-                return (
-                  <div key={id} className="glass-panel" style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                    <div className="flex-between">
-                      <div>
-                        <h4 style={{ fontWeight: '700', color: 'var(--text-main)' }}>{titleMap[id]}</h4>
-                        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{sizeMap[id]}</span>
-                      </div>
-                      {banner && (
-                        <button
-                          className="btn-secondary"
-                          style={{ color: 'var(--danger)', border: 'none', padding: '6px' }}
-                          onClick={() => handleDeleteBanner(id)}
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      )}
-                    </div>
-
-                    <div style={{
-                      borderRadius: '12px',
-                      overflow: 'hidden',
-                      background: 'rgba(0,0,0,0.1)',
-                      aspectRatio: id === 'home' ? '35/16' : '35/12',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      border: '1px solid var(--border-color)'
-                    }}>
-                      {banner ? (
-                        <img src={banner.imageUrl} alt={id} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                      ) : (
-                        <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
-                          <FileImage size={24} />
-                          <span>No published banner (Using default asset)</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {banner && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
-                        <div><strong>Last Updated:</strong> {new Date(banner.updatedAt).toLocaleString()}</div>
-                        <div><strong>Updated By:</strong> {banner.updatedBy}</div>
-                      </div>
-                    )}
+              <div style={{
+                borderRadius: '12px',
+                overflow: 'hidden',
+                background: 'rgba(0,0,0,0.1)',
+                aspectRatio: id === 'home' ? '35/16' : '35/12',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                border: '1px solid var(--border-color)'
+              }}>
+                {banner ? (
+                  <img src={banner.imageUrl} alt={id} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                ) : (
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                    <FileImage size={24} />
+                    <span>No published banner (Using default asset)</span>
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {activeTab === 'staff' && (
-          <div className="fade-in">
-            <div className="flex-between" style={{ marginBottom: '32px' }}>
-              <div>
-                <h2>Staff Management</h2>
-                <p style={{ color: 'var(--text-muted)' }}>Authorize doctors and staff for mobile app access</p>
+                )}
               </div>
-              <button className="btn-primary" onClick={() => setShowAddStaff(true)}>
-                <Plus size={20} /> Add Staff Member
-              </button>
+
+              {banner && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '11px', color: 'var(--text-muted)' }}>
+                  <div><strong>Last Updated:</strong> {new Date(banner.updatedAt).toLocaleString()}</div>
+                  <div><strong>Updated By:</strong> {banner.updatedBy}</div>
+                </div>
+              )}
             </div>
+          );
+        })}
+      </div>
+    </div>
+  )
+}
 
-            <div className="table-container glass-panel">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Role</th>
-                    <th>Phone</th>
-                    <th>Branch</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {staffMembers.length === 0 ? (
-                    <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No staff members found.</td>
-                    </tr>
-                  ) : (
-                    staffMembers.map(member => (
-                      <tr key={member.id}>
-                        <td data-label="Name" style={{ fontWeight: 500 }}>{member.name}</td>
-                        <td data-label="Role">
-                          <span className={`badge ${member.role === 'doctor' ? 'badge-primary' : 'badge-secondary'}`} style={{ textTransform: 'capitalize' }}>
-                            {member.role}
-                          </span>
-                        </td>
-                        <td data-label="Phone">{member.phone}</td>
-                        <td data-label="Branch">{member.branchName}</td>
-                        <td data-label="Actions">
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            <button
-                              className="btn-secondary"
-                              style={{ padding: '6px' }}
-                              onClick={() => handleEditStaffPhone(member.id, member.phone)}
-                              title="Edit Phone"
-                            >
-                              <span style={{ fontSize: '12px', fontWeight: 'bold' }}>Edit</span>
-                            </button>
-                            <button
-                              className="btn-secondary"
-                              style={{ color: 'var(--danger)', padding: '6px' }}
-                              onClick={() => handleDeleteStaff(member.id)}
-                              title="Remove Staff"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
+{
+  activeTab === 'staff' && (
+    <div className="fade-in">
+      <div className="flex-between" style={{ marginBottom: '32px' }}>
+        <div>
+          <h2>Staff Management</h2>
+          <p style={{ color: 'var(--text-muted)' }}>Authorize doctors and staff for mobile app access</p>
+        </div>
+        <button className="btn-primary" onClick={() => setShowAddStaff(true)}>
+          <Plus size={20} /> Add Staff Member
+        </button>
+      </div>
 
-        {activeTab === 'doctor-timings' && (
-          <DoctorTimingsManager />
-        )}
-
-        {activeTab === 'rewards' && (
-          <div className="fade-in">
-            <div className="flex-between" style={{ marginBottom: '24px' }}>
-              <div>
-                <h2>Rewards & Coupons Manager</h2>
-                <p style={{ color: 'var(--text-muted)' }}>Monitor customer loyalty wallets, points outstanding, and active/used coupon codes globally</p>
-              </div>
-              <button className="btn-primary" onClick={fetchRewardsData} disabled={rewardsLoading} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <RotateCw size={16} className={rewardsLoading ? "spin" : ""} /> Refresh Data
-              </button>
-            </div>
-
-            {rewardsLoading ? (
-              <div style={{ textAlign: 'center', padding: '40px' }}>
-                <p style={{ color: 'var(--text-muted)' }}>Loading rewards data...</p>
-              </div>
+      <div className="table-container glass-panel">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Role</th>
+              <th>Phone</th>
+              <th>Branch</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {staffMembers.length === 0 ? (
+              <tr>
+                <td colSpan="5" style={{ textAlign: 'center', color: 'var(--text-muted)' }}>No staff members found.</td>
+              </tr>
             ) : (
-              <>
-                {/* Stats Grid */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-                  <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid var(--primary-color)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Users with Wallets</span>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>
-                      {patients.filter(p => (p.rewardPoints || 0) > 0).length}
+              staffMembers.map(member => (
+                <tr key={member.id}>
+                  <td data-label="Name" style={{ fontWeight: 500 }}>{member.name}</td>
+                  <td data-label="Role">
+                    <span className={`badge ${member.role === 'doctor' ? 'badge-primary' : 'badge-secondary'}`} style={{ textTransform: 'capitalize' }}>
+                      {member.role}
                     </span>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Available points active</span>
-                  </div>
-                  <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #10b981', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Available Points</span>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#10b981' }}>
-                      {patients.reduce((sum, p) => sum + (p.rewardPoints || 0), 0)} pts
-                    </span>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>₹100 paid = 2 points earned</span>
-                  </div>
-                  <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Redeemed Points</span>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#f59e0b' }}>
-                      {rewardTransactions.filter(t => t.type === 'redeem').reduce((sum, t) => sum + (t.points || 0), 0)} pts
-                    </span>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Redeemed at reception</span>
-                  </div>
-                  <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #a8ce3a', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Active Coupons</span>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#a8ce3a' }}>
-                      {couponsList.filter(c => c.status === 'active').length}
-                    </span>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Generated from bookings</span>
-                  </div>
-                  <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #ef4444', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Redeemed Coupons</span>
-                    <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#ef4444' }}>
-                      {couponsList.filter(c => c.status === 'redeemed').length}
-                    </span>
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Applied to product invoices</span>
-                  </div>
+                  </td>
+                  <td data-label="Phone">{member.phone}</td>
+                  <td data-label="Branch">{member.branchName}</td>
+                  <td data-label="Actions">
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        className="btn-secondary"
+                        style={{ padding: '6px' }}
+                        onClick={() => handleEditStaffPhone(member.id, member.phone)}
+                        title="Edit Phone"
+                      >
+                        <span style={{ fontSize: '12px', fontWeight: 'bold' }}>Edit</span>
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        style={{ color: 'var(--danger)', padding: '6px' }}
+                        onClick={() => handleDeleteStaff(member.id)}
+                        title="Remove Staff"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+{
+  activeTab === 'doctor-timings' && (
+    <DoctorTimingsManager />
+  )
+}
+
+{
+  activeTab === 'rewards' && (
+    <div className="fade-in">
+      <div className="flex-between" style={{ marginBottom: '24px' }}>
+        <div>
+          <h2>Rewards & Coupons Manager</h2>
+          <p style={{ color: 'var(--text-muted)' }}>Monitor customer loyalty wallets, points outstanding, and active/used coupon codes globally</p>
+        </div>
+        <button className="btn-primary" onClick={fetchRewardsData} disabled={rewardsLoading} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <RotateCw size={16} className={rewardsLoading ? "spin" : ""} /> Refresh Data
+        </button>
+      </div>
+
+      {rewardsLoading ? (
+        <div style={{ textAlign: 'center', padding: '40px' }}>
+          <p style={{ color: 'var(--text-muted)' }}>Loading rewards data...</p>
+        </div>
+      ) : (
+        <>
+          {/* Stats Grid */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '24px' }}>
+            <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid var(--primary-color)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Users with Wallets</span>
+              <span style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--primary-color)' }}>
+                {patients.filter(p => (p.rewardPoints || 0) > 0).length}
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Available points active</span>
+            </div>
+            <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #10b981', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Available Points</span>
+              <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#10b981' }}>
+                {patients.reduce((sum, p) => sum + (p.rewardPoints || 0), 0)} pts
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>₹100 paid = 2 points earned</span>
+            </div>
+            <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #f59e0b', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Total Redeemed Points</span>
+              <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#f59e0b' }}>
+                {rewardTransactions.filter(t => t.type === 'redeem').reduce((sum, t) => sum + (t.points || 0), 0)} pts
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Redeemed at reception</span>
+            </div>
+            <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #a8ce3a', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Active Coupons</span>
+              <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#a8ce3a' }}>
+                {couponsList.filter(c => c.status === 'active').length}
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Generated from bookings</span>
+            </div>
+            <div className="glass-panel" style={{ padding: '16px', borderLeft: '4px solid #ef4444', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+              <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Redeemed Coupons</span>
+              <span style={{ fontSize: '1.5rem', fontWeight: 800, color: '#ef4444' }}>
+                {couponsList.filter(c => c.status === 'redeemed').length}
+              </span>
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>Applied to product invoices</span>
+            </div>
+          </div>
+
+          {/* Sub Tab Switcher */}
+          <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
+            <button
+              className={`btn-tab ${rewardsSubTab === 'wallets' ? 'active' : ''}`}
+              onClick={() => setRewardsSubTab('wallets')}
+              style={{ padding: '8px 16px', borderRadius: '8px', background: rewardsSubTab === 'wallets' ? 'var(--primary-color)' : 'transparent', color: rewardsSubTab === 'wallets' ? '#fff' : 'var(--text-muted)', border: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
+            >
+              Patient Loyalty Wallets
+            </button>
+            <button
+              className={`btn-tab ${rewardsSubTab === 'active_coupons' ? 'active' : ''}`}
+              onClick={() => setRewardsSubTab('active_coupons')}
+              style={{ padding: '8px 16px', borderRadius: '8px', background: rewardsSubTab === 'active_coupons' ? 'var(--primary-color)' : 'transparent', color: rewardsSubTab === 'active_coupons' ? '#fff' : 'var(--text-muted)', border: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
+            >
+              Active Coupons ({couponsList.filter(c => c.status === 'active').length})
+            </button>
+            <button
+              className={`btn-tab ${rewardsSubTab === 'redeemed_coupons' ? 'active' : ''}`}
+              onClick={() => setRewardsSubTab('redeemed_coupons')}
+              style={{ padding: '8px 16px', borderRadius: '8px', background: rewardsSubTab === 'redeemed_coupons' ? 'var(--primary-color)' : 'transparent', color: rewardsSubTab === 'redeemed_coupons' ? '#fff' : 'var(--text-muted)', border: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
+            >
+              Redeemed Coupons ({couponsList.filter(c => c.status === 'redeemed').length})
+            </button>
+          </div>
+
+          {/* Patient Wallets Sub Tab */}
+          {rewardsSubTab === 'wallets' && (
+            <div className="table-container glass-panel">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Patient Name</th>
+                    <th>Phone Number</th>
+                    <th>Registered Branch</th>
+                    <th>Available Points Balance</th>
+                    <th>Equivalent Cash (₹)</th>
+                    <th>Total Points Used/Redeemed</th>
+                    <th>Active Date</th>
+                    <th>End Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {patients.filter(p => (p.rewardPoints || 0) > 0 || rewardTransactions.some(t => t.userId === p.id && t.type === 'redeem')).length === 0 ? (
+                    <tr>
+                      <td colSpan="8" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No active patient wallet profiles found.</td>
+                    </tr>
+                  ) : (
+                    patients
+                      .filter(p => (p.rewardPoints || 0) > 0 || rewardTransactions.some(t => t.userId === p.id && t.type === 'redeem'))
+                      .map(p => {
+                        const pointsRedeemedSum = rewardTransactions
+                          .filter(t => t.userId === p.id && t.type === 'redeem')
+                          .reduce((sum, t) => sum + (t.points || 0), 0);
+
+                        let displayName = (p.fullName && p.fullName !== 'Patient') ? p.fullName : (p.name || '');
+                        let displayPhone = (p.phone && p.phone !== 'N/A') ? p.phone : '';
+                        let displayBranch = (p.branchName && p.branchName !== 'Unknown') ? p.branchName : '';
+
+                        // Fallback 1: Check coupons for this user
+                        if (!displayName || !displayPhone) {
+                          const matchingCoupon = couponsList.find(c => c.userId === p.id && c.patientName && c.patientName !== 'Patient' && c.patientPhone && c.patientPhone !== 'N/A');
+                          if (matchingCoupon) {
+                            if (!displayName) displayName = matchingCoupon.patientName;
+                            if (!displayPhone) displayPhone = matchingCoupon.patientPhone;
+                            if (!displayBranch && matchingCoupon.branchName) displayBranch = matchingCoupon.branchName;
+                          }
+                        }
+
+                        // Fallback 2: Check appointments by patientId
+                        if (!displayName || !displayPhone) {
+                          const matchingAppt = appointmentsList.find(a => a.patientId === p.id && (a.patientName || a.fullName) && (a.patientName || a.fullName) !== 'Patient');
+                          if (matchingAppt) {
+                            if (!displayName) displayName = matchingAppt.patientName || matchingAppt.fullName;
+                            if (!displayPhone) displayPhone = matchingAppt.phone || matchingAppt.patientPhone || '';
+                            if (!displayBranch && matchingAppt.branchName) displayBranch = matchingAppt.branchName;
+                          }
+                        }
+
+                        // Fallback 3: Check patients collection by matching phone
+                        if (!displayPhone && p.phone) displayPhone = p.phone;
+
+                        // Active Date: earliest 'earn' transaction for this patient
+                        const earnTransactions = rewardTransactions
+                          .filter(t => t.userId === p.id && t.type === 'earn' && t.createdAt);
+                        let activeDate = 'N/A';
+                        if (earnTransactions.length > 0) {
+                          const earliest = earnTransactions.reduce((min, t) => {
+                            const tDate = t.createdAt?.toDate ? t.createdAt.toDate() : new Date(t.createdAt);
+                            const minDate = min?.toDate ? min.toDate() : new Date(min);
+                            return tDate < minDate ? t.createdAt : min;
+                          }, earnTransactions[0].createdAt);
+                          activeDate = safeDateDisplay(earliest);
+                        } else if (p.createdAt) {
+                          activeDate = safeDateDisplay(p.createdAt);
+                        }
+
+                        // End Date: latest coupon expiry for this patient
+                        const patientCoupons = couponsList.filter(c => c.userId === p.id && c.status === 'active');
+                        let endDate = 'N/A';
+                        if (patientCoupons.length > 0) {
+                          const latestExpiry = patientCoupons.reduce((max, c) => {
+                            const cExpiry = c.expiryDate?.toDate ? c.expiryDate.toDate() : new Date(c.expiryDateStr || c.expiryDate);
+                            const maxDate = max ? (max.toDate ? max.toDate() : new Date(max)) : new Date(0);
+                            return cExpiry > maxDate ? (c.expiryDateStr || c.expiryDate) : max;
+                          }, null);
+                          if (latestExpiry) {
+                            const d = latestExpiry?.toDate ? latestExpiry.toDate() : new Date(latestExpiry);
+                            endDate = !isNaN(d.getTime()) ? d.toLocaleDateString('en-GB') : 'N/A';
+                          }
+                        }
+
+                        return (
+                          <tr key={p.id}>
+                            <td style={{ fontWeight: '600' }}>{displayName || 'N/A'}</td>
+                            <td>{displayPhone || 'N/A'}</td>
+                            <td>
+                              <span className="badge" style={{ background: 'rgba(37, 142, 200, 0.1)', color: '#0ea5e9' }}>
+                                {displayBranch || 'Unknown'}
+                              </span>
+                            </td>
+                            <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>{p.rewardPoints || 0} pts</td>
+                            <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>₹{((p.rewardPoints || 0) / 50).toFixed(2)}</td>
+                            <td style={{ color: 'var(--danger)', fontWeight: 'bold' }}>{pointsRedeemedSum} pts</td>
+                            <td>
+                              <span className="badge" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981' }}>
+                                {activeDate}
+                              </span>
+                            </td>
+                            <td>
+                              <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444' }}>
+                                {endDate}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Active Coupons Sub Tab */}
+          {rewardsSubTab === 'active_coupons' && (
+            <div className="table-container glass-panel">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Coupon Code</th>
+                    <th>Patient Name</th>
+                    <th>Patient Phone</th>
+                    <th>Discount Value (₹)</th>
+                    <th>Created At</th>
+                    <th>Expiry Date</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {couponsList.filter(c => c.status === 'active').length === 0 ? (
+                    <tr>
+                      <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No active coupons found in system.</td>
+                    </tr>
+                  ) : (
+                    couponsList
+                      .filter(c => c.status === 'active')
+                      .map(c => {
+                        const patientMatch = patients.find(p => p.id === c.userId);
+                        let displayName = (patientMatch && patientMatch.fullName && patientMatch.fullName !== 'Patient') ? patientMatch.fullName : '';
+                        let displayPhone = (patientMatch && patientMatch.phone && patientMatch.phone !== 'N/A') ? patientMatch.phone : '';
+
+                        // Fallback 1: coupon's own stored fields
+                        if (!displayName && c.patientName && c.patientName !== 'Patient') displayName = c.patientName;
+                        if (!displayPhone && c.patientPhone && c.patientPhone !== 'N/A') displayPhone = c.patientPhone;
+
+                        // Fallback 2: other coupons for same userId
+                        if (!displayName || !displayPhone) {
+                          const otherCoupon = couponsList.find(oc => oc.id !== c.id && oc.userId === c.userId && oc.patientName && oc.patientName !== 'Patient' && oc.patientPhone && oc.patientPhone !== 'N/A');
+                          if (otherCoupon) {
+                            if (!displayName) displayName = otherCoupon.patientName;
+                            if (!displayPhone) displayPhone = otherCoupon.patientPhone;
+                          }
+                        }
+
+                        // Fallback 3: appointments for same patientId
+                        if (!displayName || !displayPhone) {
+                          const matchingAppt = appointmentsList.find(a => a.patientId === c.userId && (a.patientName || a.fullName) && (a.patientName || a.fullName) !== 'Patient');
+                          if (matchingAppt) {
+                            if (!displayName) displayName = matchingAppt.patientName || matchingAppt.fullName;
+                            if (!displayPhone) displayPhone = matchingAppt.phone || matchingAppt.patientPhone || '';
+                          }
+                        }
+
+                        return (
+                          <tr key={c.id}>
+                            <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>{c.code}</td>
+                            <td style={{ fontWeight: '500' }}>{displayName || 'N/A'}</td>
+                            <td>{displayPhone || 'N/A'}</td>
+                            <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>₹{c.pointsValue}</td>
+                            <td>{c.createdAt ? safeDateDisplay(c.createdAt) : 'N/A'}</td>
+                            <td>
+                              <span className="badge badge-secondary">
+                                {c.expiryDateStr ? new Date(c.expiryDateStr).toLocaleDateString('en-GB') : 'N/A'}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Redeemed Coupons Sub Tab */}
+          {rewardsSubTab === 'redeemed_coupons' && (
+            <div className="table-container glass-panel">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Coupon Code</th>
+                    <th>Patient Name</th>
+                    <th>Patient Phone</th>
+                    <th>Discount Value (₹)</th>
+                    <th>Redeemed Invoice No.</th>
+                    <th>Redeemed Date / Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {couponsList.filter(c => c.status === 'redeemed').length === 0 ? (
+                    <tr>
+                      <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No redeemed coupons found.</td>
+                    </tr>
+                  ) : (
+                    couponsList
+                      .filter(c => c.status === 'redeemed')
+                      .map(c => {
+                        const patientMatch = patients.find(p => p.id === c.userId);
+                        let displayName = (patientMatch && patientMatch.fullName && patientMatch.fullName !== 'Patient') ? patientMatch.fullName : '';
+                        let displayPhone = (patientMatch && patientMatch.phone && patientMatch.phone !== 'N/A') ? patientMatch.phone : '';
+
+                        // Fallback 1: coupon's own stored fields
+                        if (!displayName && c.patientName && c.patientName !== 'Patient') displayName = c.patientName;
+                        if (!displayPhone && c.patientPhone && c.patientPhone !== 'N/A') displayPhone = c.patientPhone;
+
+                        // Fallback 2: other coupons for same userId
+                        if (!displayName || !displayPhone) {
+                          const otherCoupon = couponsList.find(oc => oc.id !== c.id && oc.userId === c.userId && oc.patientName && oc.patientName !== 'Patient' && oc.patientPhone && oc.patientPhone !== 'N/A');
+                          if (otherCoupon) {
+                            if (!displayName) displayName = otherCoupon.patientName;
+                            if (!displayPhone) displayPhone = otherCoupon.patientPhone;
+                          }
+                        }
+
+                        // Fallback 3: appointments for same patientId
+                        if (!displayName || !displayPhone) {
+                          const matchingAppt = appointmentsList.find(a => a.patientId === c.userId && (a.patientName || a.fullName) && (a.patientName || a.fullName) !== 'Patient');
+                          if (matchingAppt) {
+                            if (!displayName) displayName = matchingAppt.patientName || matchingAppt.fullName;
+                            if (!displayPhone) displayPhone = matchingAppt.phone || matchingAppt.patientPhone || '';
+                          }
+                        }
+
+                        return (
+                          <tr key={c.id}>
+                            <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>{c.code}</td>
+                            <td style={{ fontWeight: '500' }}>{displayName || 'N/A'}</td>
+                            <td>{displayPhone || 'N/A'}</td>
+                            <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>₹{c.pointsValue}</td>
+                            <td>
+                              <span className="badge badge-primary">
+                                {c.redeemedInvoiceNum || 'N/A'}
+                              </span>
+                            </td>
+                            <td>{c.redeemedAt ? safeDateDisplay(c.redeemedAt) : (c.createdAt ? safeDateDisplay(c.createdAt) : 'N/A')}</td>
+                          </tr>
+                        );
+                      })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+      </main >
+
+  {/* Add Branch Modal */ }
+{
+  showAddBranch && (
+    <div className="modal-overlay">
+      <div className="glass-panel modal-content">
+        <h3 style={{ marginBottom: '24px' }}>Create New Branch</h3>
+        <form onSubmit={handleCreateBranch}>
+          <div className="form-group">
+            <label className="form-label">Branch Name</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={newBranchName}
+              onChange={(e) => setNewBranchName(e.target.value)}
+              required
+              placeholder="e.g. Branch 1"
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Username</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={newBranchUsername}
+              onChange={(e) => setNewBranchUsername(e.target.value)}
+              required
+              placeholder="e.g. branchadmin"
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Password</label>
+            <div style={{ position: 'relative' }}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                className="glass-input"
+                value={newBranchPassword}
+                onChange={(e) => setNewBranchPassword(e.target.value)}
+                required
+                placeholder="••••••••"
+                minLength="6"
+                style={{ paddingRight: '48px' }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                style={{
+                  position: 'absolute',
+                  right: '12px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'none',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center'
+                }}
+              >
+                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+              </button>
+            </div>
+          </div>
+          <div className="flex-gap" style={{ justifyContent: 'flex-end', marginTop: '32px' }}>
+            <button type="button" className="btn-secondary" onClick={() => setShowAddBranch(false)}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={isCreating}>
+              {isCreating ? 'Creating...' : 'Create Branch'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+{
+  selectedBranch && branchEditData && (
+    <div className="modal-overlay">
+      <div className="glass-panel modal-content" style={{ maxWidth: '700px', width: '95%' }}>
+        <div className="flex-between" style={{ marginBottom: '24px' }}>
+          <div>
+            <h3>Branch Login Details</h3>
+            <p style={{ color: 'var(--text-muted)' }}>Edit branch name or view login information on the same page.</p>
+          </div>
+          <button className="btn-secondary" style={{ padding: '8px' }} onClick={closeBranchModal}>
+            <X size={20} />
+          </button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+          <div className="form-group">
+            <label className="form-label">Branch Name</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={branchEditData.name}
+              onChange={(e) => setBranchEditData({ ...branchEditData, name: e.target.value })}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Username</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={branchEditData.username || ''}
+              readOnly
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Email</label>
+            <input
+              type="email"
+              className="glass-input"
+              value={branchEditData.email || ''}
+              readOnly
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Created At</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={new Date(branchEditData.createdAt).toLocaleDateString()}
+              readOnly
+            />
+          </div>
+        </div>
+        <div className="flex-gap" style={{ justifyContent: 'flex-end', marginTop: '32px' }}>
+          <button type="button" className="btn-secondary" onClick={closeBranchModal}>Close</button>
+          <button type="button" className="btn-primary" onClick={handleUpdateBranch} disabled={isUpdatingBranch}>
+            {isUpdatingBranch ? 'Updating...' : 'Save Changes'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+{/* Patient Detail Modal */ }
+{
+  selectedPatient && (
+    <div className="modal-overlay">
+      <div className="glass-panel modal-content" style={{ maxWidth: '900px', width: '95%' }}>
+        <div className="flex-between" style={{ marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div style={{ background: 'var(--primary-color)', color: 'white', padding: '10px', borderRadius: '12px' }}>
+              <User size={24} />
+            </div>
+            <div>
+              <h3 style={{ margin: 0 }}>{selectedPatient.fullName}</h3>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <span className="badge badge-primary" style={{ fontSize: '0.7rem' }}>REG: {selectedPatient.registrationId || 'N/A'}</span>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>ID: {selectedPatient.id}</p>
+              </div>
+            </div>
+          </div>
+          <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setSelectedPatient(null)}>
+            <X size={20} />
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '32px' }}>
+          {/* Left Column: Info */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.3)' }}>
+              <h4 style={{ marginBottom: '16px', fontSize: '1rem', color: 'var(--primary-color)' }}>Contact Information</h4>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <Phone size={16} color="var(--text-muted)" />
+                  <span>{selectedPatient.phone}</span>
                 </div>
-
-                {/* Sub Tab Switcher */}
-                <div style={{ display: 'flex', gap: '12px', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '10px' }}>
-                  <button
-                    className={`btn-tab ${rewardsSubTab === 'wallets' ? 'active' : ''}`}
-                    onClick={() => setRewardsSubTab('wallets')}
-                    style={{ padding: '8px 16px', borderRadius: '8px', background: rewardsSubTab === 'wallets' ? 'var(--primary-color)' : 'transparent', color: rewardsSubTab === 'wallets' ? '#fff' : 'var(--text-muted)', border: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
-                  >
-                    Patient Loyalty Wallets
-                  </button>
-                  <button
-                    className={`btn-tab ${rewardsSubTab === 'active_coupons' ? 'active' : ''}`}
-                    onClick={() => setRewardsSubTab('active_coupons')}
-                    style={{ padding: '8px 16px', borderRadius: '8px', background: rewardsSubTab === 'active_coupons' ? 'var(--primary-color)' : 'transparent', color: rewardsSubTab === 'active_coupons' ? '#fff' : 'var(--text-muted)', border: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
-                  >
-                    Active Coupons ({couponsList.filter(c => c.status === 'active').length})
-                  </button>
-                  <button
-                    className={`btn-tab ${rewardsSubTab === 'redeemed_coupons' ? 'active' : ''}`}
-                    onClick={() => setRewardsSubTab('redeemed_coupons')}
-                    style={{ padding: '8px 16px', borderRadius: '8px', background: rewardsSubTab === 'redeemed_coupons' ? 'var(--primary-color)' : 'transparent', color: rewardsSubTab === 'redeemed_coupons' ? '#fff' : 'var(--text-muted)', border: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.85rem' }}
-                  >
-                    Redeemed Coupons ({couponsList.filter(c => c.status === 'redeemed').length})
-                  </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <Mail size={16} color="var(--text-muted)" />
+                  <span>{selectedPatient.email || 'No Email'}</span>
                 </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <Building2 size={16} color="var(--text-muted)" />
+                  <span>{selectedPatient.branchName}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <Coins size={16} color="#f59e0b" />
+                  <span style={{ fontWeight: 'bold', color: '#b45309' }}>Reward Points: {selectedPatient.rewardPoints || 0} pts</span>
+                </div>
+              </div>
+            </div>
 
-                {/* Patient Wallets Sub Tab */}
-                {rewardsSubTab === 'wallets' && (
-                  <div className="table-container glass-panel">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Patient Name</th>
-                          <th>Phone Number</th>
-                          <th>Registered Branch</th>
-                          <th>Available Points Balance</th>
-                          <th>Equivalent Cash (₹)</th>
-                          <th>Total Points Used/Redeemed</th>
+            <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.3)' }}>
+              <h4 style={{ marginBottom: '16px', fontSize: '1rem', color: 'var(--accent-color)' }}>Visit Details</h4>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <Calendar size={16} color="var(--text-muted)" />
+                  <span>
+                    {getSafeDisplayDate(selectedPatient.appointmentDate)}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <User size={16} color="var(--text-muted)" />
+                  <span>Dr. {selectedPatient.doctor}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
+                  <MapPin size={16} color="var(--text-muted)" />
+                  <span>Source: {selectedPatient.source}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="glass-panel" style={{ padding: '16px', background: 'rgba(37, 142, 200, 0.05)' }}>
+              <h4 style={{ marginBottom: '8px', fontSize: '0.9rem' }}>Consultation Subject</h4>
+              <p style={{ margin: 0, fontWeight: 500 }}>{selectedPatient.subject}</p>
+            </div>
+          </div>
+
+          {/* Right Column: History & Prescriptions */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            {/* Visit History Section */}
+            <div>
+              <h4 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Calendar size={20} color="var(--primary-color)" />
+                Visit History ({patients.filter(p => p.phone === selectedPatient.phone).length})
+              </h4>
+              <div className="table-container glass-panel" style={{ maxHeight: '200px', overflowY: 'auto' }}>
+                <table style={{ fontSize: '0.85rem' }}>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Doctor</th>
+                      <th>Branch</th>
+                      <th>Images</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {patients
+                      .filter(p => p.phone === selectedPatient.phone)
+                      .sort((a, b) => new Date(b.appointmentDate) - new Date(a.appointmentDate))
+                      .map((visit, vidx) => (
+                        <tr
+                          key={visit.id}
+                          style={{
+                            background: visit.id === selectedPatient.id ? 'rgba(37, 142, 200, 0.1)' : '',
+                            cursor: 'pointer'
+                          }}
+                          onClick={() => setSelectedPatient(visit)}
+                        >
+                          <td>
+                            {getSafeDisplayDate(visit.appointmentDate)}
+                          </td>
+                          <td>{visit.doctor}</td>
+                          <td>{visit.branchName}</td>
+                          <td>{visit.prescriptionUrls?.length || 0}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {patients.filter(p => (p.rewardPoints || 0) > 0 || rewardTransactions.some(t => t.userId === p.id && t.type === 'redeem')).length === 0 ? (
-                          <tr>
-                            <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No active patient wallet profiles found.</td>
-                          </tr>
-                        ) : (
-                          patients
-                            .filter(p => (p.rewardPoints || 0) > 0 || rewardTransactions.some(t => t.userId === p.id && t.type === 'redeem'))
-                            .map(p => {
-                              const pointsRedeemedSum = rewardTransactions
-                                .filter(t => t.userId === p.id && t.type === 'redeem')
-                                .reduce((sum, t) => sum + (t.points || 0), 0);
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
 
-                              let displayName = (p.fullName && p.fullName !== 'Patient') ? p.fullName : (p.name || '');
-                              let displayPhone = (p.phone && p.phone !== 'N/A') ? p.phone : '';
-                              let displayBranch = (p.branchName && p.branchName !== 'Unknown') ? p.branchName : '';
+            <div>
+              <h4 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <FileImage size={20} color="var(--primary-color)" />
+                Prescriptions for this Visit ({selectedPatient.prescriptionUrls?.length || 0})
+              </h4>
 
-                              // Fallback 1: Check coupons for this user
-                              if (!displayName || !displayPhone) {
-                                const matchingCoupon = couponsList.find(c => c.userId === p.id && c.patientName && c.patientName !== 'Patient' && c.patientPhone && c.patientPhone !== 'N/A');
-                                if (matchingCoupon) {
-                                  if (!displayName) displayName = matchingCoupon.patientName;
-                                  if (!displayPhone) displayPhone = matchingCoupon.patientPhone;
-                                  if (!displayBranch && matchingCoupon.branchName) displayBranch = matchingCoupon.branchName;
-                                }
-                              }
-
-                              // Fallback 2: Check appointments by patientId
-                              if (!displayName || !displayPhone) {
-                                const matchingAppt = appointmentsList.find(a => a.patientId === p.id && (a.patientName || a.fullName) && (a.patientName || a.fullName) !== 'Patient');
-                                if (matchingAppt) {
-                                  if (!displayName) displayName = matchingAppt.patientName || matchingAppt.fullName;
-                                  if (!displayPhone) displayPhone = matchingAppt.phone || matchingAppt.patientPhone || '';
-                                  if (!displayBranch && matchingAppt.branchName) displayBranch = matchingAppt.branchName;
-                                }
-                              }
-
-                              // Fallback 3: Check patients collection by matching phone
-                              if (!displayPhone && p.phone) displayPhone = p.phone;
-
-                              return (
-                                <tr key={p.id}>
-                                  <td style={{ fontWeight: '600' }}>{displayName || 'N/A'}</td>
-                                  <td>{displayPhone || 'N/A'}</td>
-                                  <td>
-                                    <span className="badge" style={{ background: 'rgba(37, 142, 200, 0.1)', color: '#0ea5e9' }}>
-                                      {displayBranch || 'Unknown'}
-                                    </span>
-                                  </td>
-                                  <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>{p.rewardPoints || 0} pts</td>
-                                  <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>₹{((p.rewardPoints || 0) / 50).toFixed(2)}</td>
-                                  <td style={{ color: 'var(--danger)', fontWeight: 'bold' }}>{pointsRedeemedSum} pts</td>
-                                </tr>
-                              );
-                            })
-                        )}
-                      </tbody>
-                    </table>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '16px', maxHeight: '300px', overflowY: 'auto', paddingRight: '8px' }}>
+                {selectedPatient.prescriptionUrls && selectedPatient.prescriptionUrls.length > 0 ? (
+                  selectedPatient.prescriptionUrls.map((url, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      className="btn-secondary"
+                      style={{ padding: 0, borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-color)', height: '150px', width: '100%' }}
+                      onClick={() => setImageViewer({ open: true, urls: selectedPatient.prescriptionUrls || [], currentIndex: idx, zoom: 1, rotate: 0 })}
+                    >
+                      <img
+                        src={url}
+                        alt={`Prescription ${idx + 1}`}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s' }}
+                      />
+                    </button>
+                  ))
+                ) : (
+                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '20px', background: 'rgba(0,0,0,0.02)', borderRadius: '12px' }}>
+                    <p style={{ color: 'var(--text-muted)', margin: 0 }}>No images uploaded for this visit.</p>
                   </div>
                 )}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
-                {/* Active Coupons Sub Tab */}
-                {rewardsSubTab === 'active_coupons' && (
-                  <div className="table-container glass-panel">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Coupon Code</th>
-                          <th>Patient Name</th>
-                          <th>Patient Phone</th>
-                          <th>Discount Value (₹)</th>
-                          <th>Created At</th>
-                          <th>Expiry Date</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {couponsList.filter(c => c.status === 'active').length === 0 ? (
-                          <tr>
-                            <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No active coupons found in system.</td>
-                          </tr>
-                        ) : (
-                          couponsList
-                            .filter(c => c.status === 'active')
-                            .map(c => {
-                              const patientMatch = patients.find(p => p.id === c.userId);
-                              let displayName = (patientMatch && patientMatch.fullName && patientMatch.fullName !== 'Patient') ? patientMatch.fullName : '';
-                              let displayPhone = (patientMatch && patientMatch.phone && patientMatch.phone !== 'N/A') ? patientMatch.phone : '';
-
-                              // Fallback 1: coupon's own stored fields
-                              if (!displayName && c.patientName && c.patientName !== 'Patient') displayName = c.patientName;
-                              if (!displayPhone && c.patientPhone && c.patientPhone !== 'N/A') displayPhone = c.patientPhone;
-
-                              // Fallback 2: other coupons for same userId
-                              if (!displayName || !displayPhone) {
-                                const otherCoupon = couponsList.find(oc => oc.id !== c.id && oc.userId === c.userId && oc.patientName && oc.patientName !== 'Patient' && oc.patientPhone && oc.patientPhone !== 'N/A');
-                                if (otherCoupon) {
-                                  if (!displayName) displayName = otherCoupon.patientName;
-                                  if (!displayPhone) displayPhone = otherCoupon.patientPhone;
-                                }
-                              }
-
-                              // Fallback 3: appointments for same patientId
-                              if (!displayName || !displayPhone) {
-                                const matchingAppt = appointmentsList.find(a => a.patientId === c.userId && (a.patientName || a.fullName) && (a.patientName || a.fullName) !== 'Patient');
-                                if (matchingAppt) {
-                                  if (!displayName) displayName = matchingAppt.patientName || matchingAppt.fullName;
-                                  if (!displayPhone) displayPhone = matchingAppt.phone || matchingAppt.patientPhone || '';
-                                }
-                              }
-
-                              return (
-                                <tr key={c.id}>
-                                  <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>{c.code}</td>
-                                  <td style={{ fontWeight: '500' }}>{displayName || 'N/A'}</td>
-                                  <td>{displayPhone || 'N/A'}</td>
-                                  <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>₹{c.pointsValue}</td>
-                                  <td>{c.createdAt ? safeDateDisplay(c.createdAt) : 'N/A'}</td>
-                                  <td>
-                                    <span className="badge badge-secondary">
-                                      {c.expiryDateStr ? new Date(c.expiryDateStr).toLocaleDateString('en-GB') : 'N/A'}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-
-                {/* Redeemed Coupons Sub Tab */}
-                {rewardsSubTab === 'redeemed_coupons' && (
-                  <div className="table-container glass-panel">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Coupon Code</th>
-                          <th>Patient Name</th>
-                          <th>Patient Phone</th>
-                          <th>Discount Value (₹)</th>
-                          <th>Redeemed Invoice No.</th>
-                          <th>Redeemed Date / Time</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {couponsList.filter(c => c.status === 'redeemed').length === 0 ? (
-                          <tr>
-                            <td colSpan="6" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '24px' }}>No redeemed coupons found.</td>
-                          </tr>
-                        ) : (
-                          couponsList
-                            .filter(c => c.status === 'redeemed')
-                            .map(c => {
-                              const patientMatch = patients.find(p => p.id === c.userId);
-                              let displayName = (patientMatch && patientMatch.fullName && patientMatch.fullName !== 'Patient') ? patientMatch.fullName : '';
-                              let displayPhone = (patientMatch && patientMatch.phone && patientMatch.phone !== 'N/A') ? patientMatch.phone : '';
-
-                              // Fallback 1: coupon's own stored fields
-                              if (!displayName && c.patientName && c.patientName !== 'Patient') displayName = c.patientName;
-                              if (!displayPhone && c.patientPhone && c.patientPhone !== 'N/A') displayPhone = c.patientPhone;
-
-                              // Fallback 2: other coupons for same userId
-                              if (!displayName || !displayPhone) {
-                                const otherCoupon = couponsList.find(oc => oc.id !== c.id && oc.userId === c.userId && oc.patientName && oc.patientName !== 'Patient' && oc.patientPhone && oc.patientPhone !== 'N/A');
-                                if (otherCoupon) {
-                                  if (!displayName) displayName = otherCoupon.patientName;
-                                  if (!displayPhone) displayPhone = otherCoupon.patientPhone;
-                                }
-                              }
-
-                              // Fallback 3: appointments for same patientId
-                              if (!displayName || !displayPhone) {
-                                const matchingAppt = appointmentsList.find(a => a.patientId === c.userId && (a.patientName || a.fullName) && (a.patientName || a.fullName) !== 'Patient');
-                                if (matchingAppt) {
-                                  if (!displayName) displayName = matchingAppt.patientName || matchingAppt.fullName;
-                                  if (!displayPhone) displayPhone = matchingAppt.phone || matchingAppt.patientPhone || '';
-                                }
-                              }
-
-                              return (
-                                <tr key={c.id}>
-                                  <td style={{ fontWeight: 'bold', color: 'var(--primary-color)' }}>{c.code}</td>
-                                  <td style={{ fontWeight: '500' }}>{displayName || 'N/A'}</td>
-                                  <td>{displayPhone || 'N/A'}</td>
-                                  <td style={{ color: 'var(--success)', fontWeight: 'bold' }}>₹{c.pointsValue}</td>
-                                  <td>
-                                    <span className="badge badge-primary">
-                                      {c.redeemedInvoiceNum || 'N/A'}
-                                    </span>
-                                  </td>
-                                  <td>{c.redeemedAt ? safeDateDisplay(c.redeemedAt) : (c.createdAt ? safeDateDisplay(c.createdAt) : 'N/A')}</td>
-                                </tr>
-                              );
-                            })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
+{
+  imageViewer.open && (
+    <div className="modal-overlay" onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
+      <div className="glass-panel modal-content" style={{ maxWidth: '900px', width: '90%', padding: '20px' }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex-between" style={{ marginBottom: '16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <h3 style={{ margin: 0 }}>Prescription Viewer</h3>
+            {imageViewer.urls.length > 0 && (
+              <span className="badge badge-primary" style={{ padding: '4px 10px', fontSize: '12.5px', fontWeight: 'bold' }}>
+                {imageViewer.currentIndex + 1} of {imageViewer.urls.length}
+              </span>
             )}
           </div>
-        )}
-      </main>
+          <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
+            <X size={20} />
+          </button>
+        </div>
+        <div style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
+          <div style={{ position: 'relative', width: '100%', maxHeight: '70vh', background: 'rgba(0,0,0,0.05)', borderRadius: '20px', overflow: 'hidden', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+            {imageViewer.urls.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex - 1 + prev.urls.length) % prev.urls.length, zoom: 1, rotate: 0 }))}
+                  style={{
+                    position: 'absolute',
+                    left: '16px',
+                    background: 'rgba(255, 255, 255, 0.85)',
+                    border: 'none',
+                    borderRadius: '50%',
+                    width: '44px',
+                    height: '44px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                    zIndex: 10,
+                    color: 'var(--text-main)',
+                    transition: 'background-color 0.2s'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
+                >
+                  <ChevronLeft size={24} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex + 1) % prev.urls.length, zoom: 1, rotate: 0 }))}
+                  style={{
+                    position: 'absolute',
+                    right: '16px',
+                    background: 'rgba(255, 255, 255, 0.85)',
+                    border: 'none',
+                    borderRadius: '50%',
+                    width: '44px',
+                    height: '44px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
+                    zIndex: 10,
+                    color: 'var(--text-main)',
+                    transition: 'background-color 0.2s'
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
+                  onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
+                >
+                  <ChevronRight size={24} />
+                </button>
+              </>
+            )}
+            <img
+              src={imageViewer.urls[imageViewer.currentIndex]}
+              alt="Prescription"
+              style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', transform: `scale(${imageViewer.zoom}) rotate(${imageViewer.rotate}deg)`, transition: 'transform 0.2s ease', transformOrigin: 'center center' }}
+            />
+            <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', alignItems: 'center', gap: '8px', opacity: 0.35, color: 'white', fontWeight: 700, letterSpacing: '0.06em', transform: 'rotate(-90deg)', pointerEvents: 'none' }}>
+              <img src={logo} alt="Logo" style={{ width: '24px', filter: 'invert(1)' }} />
+              <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>SPIRITUAL HOMEOPATHY</span>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
+            <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, zoom: Math.min(prev.zoom + 0.2, 3) }))}>
+              <ZoomIn size={18} /> Zoom In
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, zoom: Math.max(prev.zoom - 0.2, 0.6) }))}>
+              <ZoomOut size={18} /> Zoom Out
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, rotate: prev.rotate - 90 }))}>
+              <RotateCcw size={18} /> Rotate Left
+            </button>
+            <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, rotate: prev.rotate + 90 }))}>
+              <RotateCw size={18} /> Rotate Right
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
-      {/* Add Branch Modal */}
-      {showAddBranch && (
-        <div className="modal-overlay">
-          <div className="glass-panel modal-content">
-            <h3 style={{ marginBottom: '24px' }}>Create New Branch</h3>
-            <form onSubmit={handleCreateBranch}>
-              <div className="form-group">
-                <label className="form-label">Branch Name</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={newBranchName}
-                  onChange={(e) => setNewBranchName(e.target.value)}
-                  required
-                  placeholder="e.g. Branch 1"
-                />
+{/* Add Staff Modal */ }
+{
+  showAddStaff && (
+    <div className="modal-overlay">
+      <div className="glass-panel modal-content" style={{ maxWidth: '500px' }}>
+        <h3 style={{ marginBottom: '24px' }}>Authorize Staff Member</h3>
+        <form onSubmit={handleCreateStaff}>
+          {/* 1. Role Selection */}
+          <div className="form-group">
+            <label className="form-label">Assign Staff Role</label>
+            <select
+              className="glass-input"
+              value={newStaff.role}
+              onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value })}
+              style={{ background: 'var(--bg-dark)' }}
+            >
+              <option value="staff">Regular Staff</option>
+              <option value="receptionist">Receptionist</option>
+              <option value="doctor">Doctor</option>
+              <option value="hr">HR Manager</option>
+            </select>
+          </div>
+
+          {/* 2. Doctor Category (only if role is Doctor) */}
+          {newStaff.role === 'doctor' && (
+            <div className="form-group" style={{ marginBottom: '16px' }}>
+              <label className="form-label" style={{ display: 'block', marginBottom: '8px' }}>Doctor Category</label>
+              <div style={{ display: 'flex', gap: '12px' }}>
+                <button
+                  type="button"
+                  className={newStaff.doctorType === 'head' ? 'btn-primary' : 'btn-secondary'}
+                  style={{ flex: 1 }}
+                  onClick={() => setNewStaff({ ...newStaff, doctorType: 'head' })}
+                >
+                  Head Doctor
+                </button>
+                <button
+                  type="button"
+                  className={newStaff.doctorType === 'employee' ? 'btn-primary' : 'btn-secondary'}
+                  style={{ flex: 1 }}
+                  onClick={() => setNewStaff({ ...newStaff, doctorType: 'employee' })}
+                >
+                  Employee Doctor
+                </button>
               </div>
+            </div>
+          )}
+
+          {/* 3. Personal Details */}
+          <div className="form-group">
+            <label className="form-label">Full Name</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={newStaff.name}
+              onChange={(e) => setNewStaff({ ...newStaff, name: e.target.value })}
+              required
+              placeholder={newStaff.role === 'doctor' ? 'e.g. Dr. John Doe' : 'e.g. John Doe'}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Mobile Number (without +91)</label>
+            <input
+              type="text"
+              className="glass-input"
+              value={newStaff.phone}
+              onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })}
+              required
+              placeholder="e.g. 9876543210"
+              pattern="[0-9]{10}"
+              title="Please enter a 10-digit mobile number"
+            />
+          </div>
+
+          {['staff', 'hr'].includes(newStaff.role) && (
+            <>
               <div className="form-group">
-                <label className="form-label">Username</label>
+                <label className="form-label">Email ID</label>
                 <input
-                  type="text"
+                  type="email"
                   className="glass-input"
-                  value={newBranchUsername}
-                  onChange={(e) => setNewBranchUsername(e.target.value)}
+                  value={newStaff.email}
+                  onChange={(e) => setNewStaff({ ...newStaff, email: e.target.value })}
                   required
-                  placeholder="e.g. branchadmin"
+                  placeholder="e.g. staff@sph.com"
                 />
               </div>
               <div className="form-group">
                 <label className="form-label">Password</label>
                 <div style={{ position: 'relative' }}>
                   <input
-                    type={showPassword ? 'text' : 'password'}
+                    type={showStaffPassword ? 'text' : 'password'}
                     className="glass-input"
-                    value={newBranchPassword}
-                    onChange={(e) => setNewBranchPassword(e.target.value)}
+                    value={newStaff.password}
+                    onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })}
                     required
                     placeholder="••••••••"
                     minLength="6"
-                    style={{ paddingRight: '48px' }}
+                    style={{ paddingRight: '40px' }}
                   />
                   <button
                     type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    style={{
-                      position: 'absolute',
-                      right: '12px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center'
-                    }}
+                    onClick={() => setShowStaffPassword(!showStaffPassword)}
+                    style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
                   >
-                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+                    {showStaffPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
-              <div className="flex-gap" style={{ justifyContent: 'flex-end', marginTop: '32px' }}>
-                <button type="button" className="btn-secondary" onClick={() => setShowAddBranch(false)}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={isCreating}>
-                  {isCreating ? 'Creating...' : 'Create Branch'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </>
+          )}
 
-      {selectedBranch && branchEditData && (
-        <div className="modal-overlay">
-          <div className="glass-panel modal-content" style={{ maxWidth: '700px', width: '95%' }}>
-            <div className="flex-between" style={{ marginBottom: '24px' }}>
-              <div>
-                <h3>Branch Login Details</h3>
-                <p style={{ color: 'var(--text-muted)' }}>Edit branch name or view login information on the same page.</p>
-              </div>
-              <button className="btn-secondary" style={{ padding: '8px' }} onClick={closeBranchModal}>
-                <X size={20} />
-              </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
-              <div className="form-group">
-                <label className="form-label">Branch Name</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={branchEditData.name}
-                  onChange={(e) => setBranchEditData({ ...branchEditData, name: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Username</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={branchEditData.username || ''}
-                  readOnly
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Email</label>
-                <input
-                  type="email"
-                  className="glass-input"
-                  value={branchEditData.email || ''}
-                  readOnly
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Created At</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={new Date(branchEditData.createdAt).toLocaleDateString()}
-                  readOnly
-                />
-              </div>
-            </div>
-            <div className="flex-gap" style={{ justifyContent: 'flex-end', marginTop: '32px' }}>
-              <button type="button" className="btn-secondary" onClick={closeBranchModal}>Close</button>
-              <button type="button" className="btn-primary" onClick={handleUpdateBranch} disabled={isUpdatingBranch}>
-                {isUpdatingBranch ? 'Updating...' : 'Save Changes'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Patient Detail Modal */}
-      {selectedPatient && (
-        <div className="modal-overlay">
-          <div className="glass-panel modal-content" style={{ maxWidth: '900px', width: '95%' }}>
-            <div className="flex-between" style={{ marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{ background: 'var(--primary-color)', color: 'white', padding: '10px', borderRadius: '12px' }}>
-                  <User size={24} />
-                </div>
-                <div>
-                  <h3 style={{ margin: 0 }}>{selectedPatient.fullName}</h3>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                    <span className="badge badge-primary" style={{ fontSize: '0.7rem' }}>REG: {selectedPatient.registrationId || 'N/A'}</span>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '0.8rem', margin: 0 }}>ID: {selectedPatient.id}</p>
-                  </div>
-                </div>
-              </div>
-              <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setSelectedPatient(null)}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '32px' }}>
-              {/* Left Column: Info */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.3)' }}>
-                  <h4 style={{ marginBottom: '16px', fontSize: '1rem', color: 'var(--primary-color)' }}>Contact Information</h4>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <Phone size={16} color="var(--text-muted)" />
-                      <span>{selectedPatient.phone}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <Mail size={16} color="var(--text-muted)" />
-                      <span>{selectedPatient.email || 'No Email'}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <Building2 size={16} color="var(--text-muted)" />
-                      <span>{selectedPatient.branchName}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <Coins size={16} color="#f59e0b" />
-                      <span style={{ fontWeight: 'bold', color: '#b45309' }}>Reward Points: {selectedPatient.rewardPoints || 0} pts</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="glass-panel" style={{ padding: '16px', background: 'rgba(255,255,255,0.3)' }}>
-                  <h4 style={{ marginBottom: '16px', fontSize: '1rem', color: 'var(--accent-color)' }}>Visit Details</h4>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <Calendar size={16} color="var(--text-muted)" />
-                      <span>
-                        {getSafeDisplayDate(selectedPatient.appointmentDate)}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <User size={16} color="var(--text-muted)" />
-                      <span>Dr. {selectedPatient.doctor}</span>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.9rem' }}>
-                      <MapPin size={16} color="var(--text-muted)" />
-                      <span>Source: {selectedPatient.source}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="glass-panel" style={{ padding: '16px', background: 'rgba(37, 142, 200, 0.05)' }}>
-                  <h4 style={{ marginBottom: '8px', fontSize: '0.9rem' }}>Consultation Subject</h4>
-                  <p style={{ margin: 0, fontWeight: 500 }}>{selectedPatient.subject}</p>
-                </div>
-              </div>
-
-              {/* Right Column: History & Prescriptions */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                {/* Visit History Section */}
-                <div>
-                  <h4 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Calendar size={20} color="var(--primary-color)" />
-                    Visit History ({patients.filter(p => p.phone === selectedPatient.phone).length})
-                  </h4>
-                  <div className="table-container glass-panel" style={{ maxHeight: '200px', overflowY: 'auto' }}>
-                    <table style={{ fontSize: '0.85rem' }}>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Doctor</th>
-                          <th>Branch</th>
-                          <th>Images</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {patients
-                          .filter(p => p.phone === selectedPatient.phone)
-                          .sort((a, b) => new Date(b.appointmentDate) - new Date(a.appointmentDate))
-                          .map((visit, vidx) => (
-                            <tr
-                              key={visit.id}
-                              style={{
-                                background: visit.id === selectedPatient.id ? 'rgba(37, 142, 200, 0.1)' : '',
-                                cursor: 'pointer'
-                              }}
-                              onClick={() => setSelectedPatient(visit)}
-                            >
-                              <td>
-                                {getSafeDisplayDate(visit.appointmentDate)}
-                              </td>
-                              <td>{visit.doctor}</td>
-                              <td>{visit.branchName}</td>
-                              <td>{visit.prescriptionUrls?.length || 0}</td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div>
-                  <h4 style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <FileImage size={20} color="var(--primary-color)" />
-                    Prescriptions for this Visit ({selectedPatient.prescriptionUrls?.length || 0})
-                  </h4>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '16px', maxHeight: '300px', overflowY: 'auto', paddingRight: '8px' }}>
-                    {selectedPatient.prescriptionUrls && selectedPatient.prescriptionUrls.length > 0 ? (
-                      selectedPatient.prescriptionUrls.map((url, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          className="btn-secondary"
-                          style={{ padding: 0, borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-color)', height: '150px', width: '100%' }}
-                          onClick={() => setImageViewer({ open: true, urls: selectedPatient.prescriptionUrls || [], currentIndex: idx, zoom: 1, rotate: 0 })}
-                        >
-                          <img
-                            src={url}
-                            alt={`Prescription ${idx + 1}`}
-                            style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s' }}
-                          />
-                        </button>
-                      ))
-                    ) : (
-                      <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '20px', background: 'rgba(0,0,0,0.02)', borderRadius: '12px' }}>
-                        <p style={{ color: 'var(--text-muted)', margin: 0 }}>No images uploaded for this visit.</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {imageViewer.open && (
-        <div className="modal-overlay" onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
-          <div className="glass-panel modal-content" style={{ maxWidth: '900px', width: '90%', padding: '20px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="flex-between" style={{ marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <h3 style={{ margin: 0 }}>Prescription Viewer</h3>
-                {imageViewer.urls.length > 0 && (
-                  <span className="badge badge-primary" style={{ padding: '4px 10px', fontSize: '12.5px', fontWeight: 'bold' }}>
-                    {imageViewer.currentIndex + 1} of {imageViewer.urls.length}
-                  </span>
-                )}
-              </div>
-              <button className="btn-secondary" style={{ padding: '8px' }} onClick={() => setImageViewer({ open: false, urls: [], currentIndex: 0, zoom: 1, rotate: 0 })}>
-                <X size={20} />
-              </button>
-            </div>
-            <div style={{ position: 'relative', width: '100%', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
-              <div style={{ position: 'relative', width: '100%', maxHeight: '70vh', background: 'rgba(0,0,0,0.05)', borderRadius: '20px', overflow: 'hidden', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                {imageViewer.urls.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex - 1 + prev.urls.length) % prev.urls.length, zoom: 1, rotate: 0 }))}
-                      style={{
-                        position: 'absolute',
-                        left: '16px',
-                        background: 'rgba(255, 255, 255, 0.85)',
-                        border: 'none',
-                        borderRadius: '50%',
-                        width: '44px',
-                        height: '44px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
-                        zIndex: 10,
-                        color: 'var(--text-main)',
-                        transition: 'background-color 0.2s'
-                      }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
-                    >
-                      <ChevronLeft size={24} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImageViewer(prev => ({ ...prev, currentIndex: (prev.currentIndex + 1) % prev.urls.length, zoom: 1, rotate: 0 }))}
-                      style={{
-                        position: 'absolute',
-                        right: '16px',
-                        background: 'rgba(255, 255, 255, 0.85)',
-                        border: 'none',
-                        borderRadius: '50%',
-                        width: '44px',
-                        height: '44px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        boxShadow: '0 4px 10px rgba(0,0,0,0.15)',
-                        zIndex: 10,
-                        color: 'var(--text-main)',
-                        transition: 'background-color 0.2s'
-                      }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#ffffff'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.85)'}
-                    >
-                      <ChevronRight size={24} />
-                    </button>
-                  </>
-                )}
-                <img
-                  src={imageViewer.urls[imageViewer.currentIndex]}
-                  alt="Prescription"
-                  style={{ width: '100%', maxHeight: '70vh', objectFit: 'contain', transform: `scale(${imageViewer.zoom}) rotate(${imageViewer.rotate}deg)`, transition: 'transform 0.2s ease', transformOrigin: 'center center' }}
-                />
-                <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', alignItems: 'center', gap: '8px', opacity: 0.35, color: 'white', fontWeight: 700, letterSpacing: '0.06em', transform: 'rotate(-90deg)', pointerEvents: 'none' }}>
-                  <img src={logo} alt="Logo" style={{ width: '24px', filter: 'invert(1)' }} />
-                  <span style={{ display: 'inline-block', whiteSpace: 'nowrap' }}>SPIRITUAL HOMEOPATHY</span>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, zoom: Math.min(prev.zoom + 0.2, 3) }))}>
-                  <ZoomIn size={18} /> Zoom In
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, zoom: Math.max(prev.zoom - 0.2, 0.6) }))}>
-                  <ZoomOut size={18} /> Zoom Out
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, rotate: prev.rotate - 90 }))}>
-                  <RotateCcw size={18} /> Rotate Left
-                </button>
-                <button type="button" className="btn-secondary" onClick={() => setImageViewer(prev => ({ ...prev, rotate: prev.rotate + 90 }))}>
-                  <RotateCw size={18} /> Rotate Right
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Staff Modal */}
-      {showAddStaff && (
-        <div className="modal-overlay">
-          <div className="glass-panel modal-content" style={{ maxWidth: '500px' }}>
-            <h3 style={{ marginBottom: '24px' }}>Authorize Staff Member</h3>
-            <form onSubmit={handleCreateStaff}>
-              {/* 1. Role Selection */}
-              <div className="form-group">
-                <label className="form-label">Assign Staff Role</label>
-                <select
-                  className="glass-input"
-                  value={newStaff.role}
-                  onChange={(e) => setNewStaff({ ...newStaff, role: e.target.value })}
-                  style={{ background: 'var(--bg-dark)' }}
-                >
-                  <option value="staff">Regular Staff</option>
-                  <option value="receptionist">Receptionist</option>
-                  <option value="doctor">Doctor</option>
-                  <option value="hr">HR Manager</option>
-                </select>
-              </div>
-
-              {/* 2. Doctor Category (only if role is Doctor) */}
-              {newStaff.role === 'doctor' && (
-                <div className="form-group" style={{ marginBottom: '16px' }}>
-                  <label className="form-label" style={{ display: 'block', marginBottom: '8px' }}>Doctor Category</label>
-                  <div style={{ display: 'flex', gap: '12px' }}>
-                    <button
-                      type="button"
-                      className={newStaff.doctorType === 'head' ? 'btn-primary' : 'btn-secondary'}
-                      style={{ flex: 1 }}
-                      onClick={() => setNewStaff({ ...newStaff, doctorType: 'head' })}
-                    >
-                      Head Doctor
-                    </button>
-                    <button
-                      type="button"
-                      className={newStaff.doctorType === 'employee' ? 'btn-primary' : 'btn-secondary'}
-                      style={{ flex: 1 }}
-                      onClick={() => setNewStaff({ ...newStaff, doctorType: 'employee' })}
-                    >
-                      Employee Doctor
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* 3. Personal Details */}
-              <div className="form-group">
-                <label className="form-label">Full Name</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={newStaff.name}
-                  onChange={(e) => setNewStaff({ ...newStaff, name: e.target.value })}
-                  required
-                  placeholder={newStaff.role === 'doctor' ? 'e.g. Dr. John Doe' : 'e.g. John Doe'}
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Mobile Number (without +91)</label>
-                <input
-                  type="text"
-                  className="glass-input"
-                  value={newStaff.phone}
-                  onChange={(e) => setNewStaff({ ...newStaff, phone: e.target.value })}
-                  required
-                  placeholder="e.g. 9876543210"
-                  pattern="[0-9]{10}"
-                  title="Please enter a 10-digit mobile number"
-                />
-              </div>
-
-              {['staff', 'hr'].includes(newStaff.role) && (
-                <>
-                  <div className="form-group">
-                    <label className="form-label">Email ID</label>
-                    <input
-                      type="email"
-                      className="glass-input"
-                      value={newStaff.email}
-                      onChange={(e) => setNewStaff({ ...newStaff, email: e.target.value })}
-                      required
-                      placeholder="e.g. staff@sph.com"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Password</label>
-                    <div style={{ position: 'relative' }}>
-                      <input
-                        type={showStaffPassword ? 'text' : 'password'}
-                        className="glass-input"
-                        value={newStaff.password}
-                        onChange={(e) => setNewStaff({ ...newStaff, password: e.target.value })}
-                        required
-                        placeholder="••••••••"
-                        minLength="6"
-                        style={{ paddingRight: '40px' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowStaffPassword(!showStaffPassword)}
-                        style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
-                      >
-                        {showStaffPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                      </button>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* 4. Branch Assignment (Only for Regular Staff or Receptionist) */}
-              {['staff', 'receptionist'].includes(newStaff.role) && (
-                <div className="form-group">
-                  <label className="form-label">Assign to Branch</label>
-                  <select
-                    className="glass-input"
-                    value={newStaff.branchId}
-                    onChange={(e) => setNewStaff({ ...newStaff, branchId: e.target.value })}
-                    required
-                    style={{ background: 'var(--bg-dark)' }}
-                  >
-                    <option value="">Select a Branch</option>
-                    {branches.map(branch => (
-                      <option key={branch.id} value={branch.id}>{branch.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {/* 5. Salary & Work Schedule (Only for Regular Staff or Employee Doctor) */}
-              {(newStaff.role === 'staff' || (newStaff.role === 'doctor' && newStaff.doctorType === 'employee')) && (
-                <div style={{ marginTop: '8px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-                  <p style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--primary-color)', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Salary &amp; Work Schedule</p>
-                  <div className="form-group">
-                    <label className="form-label">Monthly Base Salary (Rs)</label>
-                    <input
-                      type="number"
-                      className="glass-input"
-                      value={newStaff.salary}
-                      onChange={(e) => setNewStaff({ ...newStaff, salary: e.target.value })}
-                      required
-                      placeholder="e.g. 25000"
-                      min="0"
-                    />
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Login Time (Shift Start)</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="09:00 AM"
-                        value={newStaff.loginTime}
-                        onChange={(e) => setNewStaff({ ...newStaff, loginTime: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Logout Time (Shift End)</label>
-                      <input
-                        type="text"
-                        className="glass-input"
-                        placeholder="06:00 PM"
-                        value={newStaff.logoutTime}
-                        onChange={(e) => setNewStaff({ ...newStaff, logoutTime: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ marginTop: '10px', padding: '10px 12px', background: 'rgba(245,158,11,0.1)', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.2)' }}>
-                    <p style={{ fontSize: '0.72rem', color: '#f59e0b', margin: 0, fontWeight: '600' }}>
-                      Deduction Rule: 3 days late (15+ min) = Rs 500 deduction
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex-gap" style={{ justifyContent: 'flex-end', marginTop: '24px' }}>
-                <button type="button" className="btn-secondary" onClick={() => setShowAddStaff(false)}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={isCreatingStaff}>
-                  {isCreatingStaff ? 'Authorizing...' : 'Authorize Staff'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Selected View Plan Modal */}
-      {selectedViewPlan && (
-        <div className="modal-overlay" onClick={() => setSelectedViewPlan(null)}>
-          <div className="glass-panel modal-content" style={{ width: '95%', maxWidth: '1200px', maxHeight: '90vh', overflowY: 'auto', padding: '30px 30px 30px 15px' }} onClick={e => e.stopPropagation()}>
-            <button onClick={() => setSelectedViewPlan(null)} style={{ position: 'absolute', top: '20px', right: '20px', background: 'var(--bg-light)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <X size={20} />
-            </button>
-            <h2 style={{ marginBottom: '20px', color: 'var(--text-main)' }}>30-Day Diet Plan for {selectedViewPlan.patientName}</h2>
-
-            {/* Plan Info */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '20px', background: 'var(--bg-dark)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
-              <div><strong>Age:</strong> {selectedViewPlan.age} yrs</div>
-              <div><strong>Height / Weight:</strong> {selectedViewPlan.height} cm / {selectedViewPlan.weight} kg</div>
-              <div><strong>BMI:</strong> {selectedViewPlan.bmi}</div>
-              <div><strong>Fee / Status:</strong> ₹{selectedViewPlan.amountPaid || selectedViewPlan.amount || 500} ({selectedViewPlan.paymentStatus?.toUpperCase()})</div>
-              <div><strong>Duration:</strong> {selectedViewPlan.startDate} to {selectedViewPlan.expiryDate}</div>
-              <div><strong>Deficiencies:</strong> {selectedViewPlan.deficiencies?.join(', ') || 'None'}</div>
-              <div><strong>Disorders:</strong> {selectedViewPlan.disorders ? Object.entries(selectedViewPlan.disorders).filter(([_, v]) => v).map(([k]) => k.toUpperCase()).join(', ') || 'None' : 'None'}</div>
-            </div>
-
-            {/* Eat / Avoid */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
-              <div style={{ background: 'rgba(239, 68, 68, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-                <h4 style={{ color: '#ef4444', margin: '0 0 8px 0' }}>Foods to Avoid</h4>
-                <p style={{ margin: 0, fontSize: '13px', whiteSpace: 'pre-line', color: 'var(--text-main)' }}>{selectedViewPlan.foodsToAvoid || 'None specified.'}</p>
-              </div>
-              <div style={{ background: 'rgba(16, 185, 129, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                <h4 style={{ color: '#10b981', margin: '0 0 8px 0' }}>Foods to Eat</h4>
-                <p style={{ margin: 0, fontSize: '13px', whiteSpace: 'pre-line', color: 'var(--text-main)' }}>{selectedViewPlan.foodsToEat || 'None specified.'}</p>
-              </div>
-            </div>
-
-            {/* Meals Grid */}
-            <h3 style={{ marginBottom: '12px', color: 'var(--text-main)' }}>Diet Schedule</h3>
-            <div className="table-container" style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
-              <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
-                <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-dark)', zIndex: 1 }}>
-                  <tr style={{ background: 'var(--bg-main)' }}>
-                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', width: '60px' }}>Day</th>
-                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Breakfast</th>
-                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Lunch</th>
-                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Snacks</th>
-                    <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Dinner</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedViewPlan.meals?.map((m) => (
-                    <tr key={m.dayNumber}>
-                      <td style={{ padding: '8px 12px', fontWeight: 'bold', fontSize: '11px', textAlign: 'center', color: 'var(--text-main)' }}>Day {m.dayNumber}</td>
-                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.breakfast}</td>
-                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.lunch}</td>
-                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.snacks}</td>
-                      <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.dinner}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
-              <button
-                className="btn-primary"
-                style={{ padding: '10px 24px' }}
-                onClick={() => setSelectedViewPlan(null)}
+          {/* 4. Branch Assignment (Only for Regular Staff or Receptionist) */}
+          {['staff', 'receptionist'].includes(newStaff.role) && (
+            <div className="form-group">
+              <label className="form-label">Assign to Branch</label>
+              <select
+                className="glass-input"
+                value={newStaff.branchId}
+                onChange={(e) => setNewStaff({ ...newStaff, branchId: e.target.value })}
+                required
+                style={{ background: 'var(--bg-dark)' }}
               >
-                Close View
-              </button>
+                <option value="">Select a Branch</option>
+                {branches.map(branch => (
+                  <option key={branch.id} value={branch.id}>{branch.name}</option>
+                ))}
+              </select>
             </div>
+          )}
+
+          {/* 5. Salary & Work Schedule (Only for Regular Staff or Employee Doctor) */}
+          {(newStaff.role === 'staff' || (newStaff.role === 'doctor' && newStaff.doctorType === 'employee')) && (
+            <div style={{ marginTop: '8px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+              <p style={{ fontSize: '0.8rem', fontWeight: '700', color: 'var(--primary-color)', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Salary &amp; Work Schedule</p>
+              <div className="form-group">
+                <label className="form-label">Monthly Base Salary (Rs)</label>
+                <input
+                  type="number"
+                  className="glass-input"
+                  value={newStaff.salary}
+                  onChange={(e) => setNewStaff({ ...newStaff, salary: e.target.value })}
+                  required
+                  placeholder="e.g. 25000"
+                  min="0"
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Login Time (Shift Start)</label>
+                  <input
+                    type="text"
+                    className="glass-input"
+                    placeholder="09:00 AM"
+                    value={newStaff.loginTime}
+                    onChange={(e) => setNewStaff({ ...newStaff, loginTime: e.target.value })}
+                  />
+                </div>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Logout Time (Shift End)</label>
+                  <input
+                    type="text"
+                    className="glass-input"
+                    placeholder="06:00 PM"
+                    value={newStaff.logoutTime}
+                    onChange={(e) => setNewStaff({ ...newStaff, logoutTime: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div style={{ marginTop: '10px', padding: '10px 12px', background: 'rgba(245,158,11,0.1)', borderRadius: '8px', border: '1px solid rgba(245,158,11,0.2)' }}>
+                <p style={{ fontSize: '0.72rem', color: '#f59e0b', margin: 0, fontWeight: '600' }}>
+                  Deduction Rule: 3 days late (15+ min) = Rs 500 deduction
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex-gap" style={{ justifyContent: 'flex-end', marginTop: '24px' }}>
+            <button type="button" className="btn-secondary" onClick={() => setShowAddStaff(false)}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={isCreatingStaff}>
+              {isCreatingStaff ? 'Authorizing...' : 'Authorize Staff'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
+
+{/* Selected View Plan Modal */ }
+{
+  selectedViewPlan && (
+    <div className="modal-overlay" onClick={() => setSelectedViewPlan(null)}>
+      <div className="glass-panel modal-content" style={{ width: '95%', maxWidth: '1200px', maxHeight: '90vh', overflowY: 'auto', padding: '30px 30px 30px 15px' }} onClick={e => e.stopPropagation()}>
+        <button onClick={() => setSelectedViewPlan(null)} style={{ position: 'absolute', top: '20px', right: '20px', background: 'var(--bg-light)', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <X size={20} />
+        </button>
+        <h2 style={{ marginBottom: '20px', color: 'var(--text-main)' }}>30-Day Diet Plan for {selectedViewPlan.patientName}</h2>
+
+        {/* Plan Info */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '20px', background: 'var(--bg-dark)', padding: '16px', borderRadius: '12px', border: '1px solid var(--border-color)', color: 'var(--text-main)' }}>
+          <div><strong>Age:</strong> {selectedViewPlan.age} yrs</div>
+          <div><strong>Height / Weight:</strong> {selectedViewPlan.height} cm / {selectedViewPlan.weight} kg</div>
+          <div><strong>BMI:</strong> {selectedViewPlan.bmi}</div>
+          <div><strong>Fee / Status:</strong> ₹{selectedViewPlan.amountPaid || selectedViewPlan.amount || 500} ({selectedViewPlan.paymentStatus?.toUpperCase()})</div>
+          <div><strong>Duration:</strong> {selectedViewPlan.startDate} to {selectedViewPlan.expiryDate}</div>
+          <div><strong>Deficiencies:</strong> {selectedViewPlan.deficiencies?.join(', ') || 'None'}</div>
+          <div><strong>Disorders:</strong> {selectedViewPlan.disorders ? Object.entries(selectedViewPlan.disorders).filter(([_, v]) => v).map(([k]) => k.toUpperCase()).join(', ') || 'None' : 'None'}</div>
+        </div>
+
+        {/* Eat / Avoid */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '20px' }}>
+          <div style={{ background: 'rgba(239, 68, 68, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
+            <h4 style={{ color: '#ef4444', margin: '0 0 8px 0' }}>Foods to Avoid</h4>
+            <p style={{ margin: 0, fontSize: '13px', whiteSpace: 'pre-line', color: 'var(--text-main)' }}>{selectedViewPlan.foodsToAvoid || 'None specified.'}</p>
+          </div>
+          <div style={{ background: 'rgba(16, 185, 129, 0.05)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+            <h4 style={{ color: '#10b981', margin: '0 0 8px 0' }}>Foods to Eat</h4>
+            <p style={{ margin: 0, fontSize: '13px', whiteSpace: 'pre-line', color: 'var(--text-main)' }}>{selectedViewPlan.foodsToEat || 'None specified.'}</p>
           </div>
         </div>
-      )}
+
+        {/* Meals Grid */}
+        <h3 style={{ marginBottom: '12px', color: 'var(--text-main)' }}>Diet Schedule</h3>
+        <div className="table-container" style={{ maxHeight: '400px', overflowY: 'auto', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
+          <table style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse' }}>
+            <thead style={{ position: 'sticky', top: 0, background: 'var(--bg-dark)', zIndex: 1 }}>
+              <tr style={{ background: 'var(--bg-main)' }}>
+                <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', width: '60px' }}>Day</th>
+                <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Breakfast</th>
+                <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Lunch</th>
+                <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Snacks</th>
+                <th style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)' }}>Dinner</th>
+              </tr>
+            </thead>
+            <tbody>
+              {selectedViewPlan.meals?.map((m) => (
+                <tr key={m.dayNumber}>
+                  <td style={{ padding: '8px 12px', fontWeight: 'bold', fontSize: '11px', textAlign: 'center', color: 'var(--text-main)' }}>Day {m.dayNumber}</td>
+                  <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.breakfast}</td>
+                  <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.lunch}</td>
+                  <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.snacks}</td>
+                  <td style={{ padding: '8px 12px', fontSize: '11px', color: 'var(--text-main)', whiteSpace: 'normal', wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{m.dinner}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
+          <button
+            className="btn-primary"
+            style={{ padding: '10px 24px' }}
+            onClick={() => setSelectedViewPlan(null)}
+          >
+            Close View
+          </button>
+        </div>
+      </div>
     </div>
+  )
+}
+    </div >
   );
 };
 export default SuperAdminDashboard;

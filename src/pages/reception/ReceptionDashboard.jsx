@@ -6019,6 +6019,39 @@ For queries, contact support at 9030 176 176 or visit www.spiritualhomeo.com`;
                 </div>
               </div>
 
+              {/* Additional Stats Row */}
+              {(() => {
+                const doneItems = dateFilteredList.filter(item => item.status === 'completed' || item.status === 'done' || item.raw?.doctorStatus === 'prescribed');
+                const doneTotal = doneItems.length;
+                const followUpOpted = doneItems.filter(item => {
+                  const fuInterval = item.raw?.followUpInterval || '';
+                  return fuInterval && fuInterval !== 'No Follow-up' && fuInterval !== '';
+                }).length;
+                const followUpNotOpted = doneTotal - followUpOpted;
+                return (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '14px', marginBottom: '24px' }}>
+                    <div className="glass-panel" style={{ padding: '14px', borderLeft: '3px solid #6366f1', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Appointments Completed</span>
+                      <span style={{ fontSize: '1.4rem', fontWeight: 800, color: '#6366f1' }}>
+                        {doneTotal}
+                      </span>
+                    </div>
+                    <div className="glass-panel" style={{ padding: '14px', borderLeft: '3px solid #8b5cf6', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Follow-up Opted</span>
+                      <span style={{ fontSize: '1.4rem', fontWeight: 800, color: '#8b5cf6' }}>
+                        {followUpOpted}
+                      </span>
+                    </div>
+                    <div className="glass-panel" style={{ padding: '14px', borderLeft: '3px solid #ef4444', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.75rem', fontWeight: 600 }}>Follow-up Not Opted</span>
+                      <span style={{ fontSize: '1.4rem', fontWeight: 800, color: '#ef4444' }}>
+                        {followUpNotOpted}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {monthlyTarget && (() => {
                 const targetNum = Number(monthlyTarget) || 0;
                 const reachedNum = Number(targetReached) || 0;
